@@ -4,4 +4,5 @@ sqlalchemy
 psycopg2-binary
 pydantic
 httpx
+httpx2
 pytest

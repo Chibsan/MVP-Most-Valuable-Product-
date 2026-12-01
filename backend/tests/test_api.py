@@ -1,4 +1,8 @@
+from pathlib import Path
 from unittest.mock import patch
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from main import mount_static_web
 from services.openfoodfacts import OpenFoodFactsProduct, ParsedNutrient
 
 
@@ -133,3 +137,28 @@ def test_auto_category_detection(client):
     assert cheese_rank.status_code == 200
     cheese_items = cheese_rank.json()
     assert not any(item["barcode"] == "6414891801020" for item in cheese_items)
+
+
+def test_mount_static_web(tmp_path: Path):
+    test_app = FastAPI()
+
+    # Empty dir without index.html should not mount
+    assert mount_static_web(test_app, web_dir=tmp_path) is False
+
+    # Dir with index.html and asset should serve both root and SPA fallback
+    (tmp_path / "index.html").write_text("<html><body>MVP4U Web</body></html>", encoding="utf-8")
+    (tmp_path / "asset.txt").write_text("hello asset", encoding="utf-8")
+    assert mount_static_web(test_app, web_dir=tmp_path) is True
+
+    web_client = TestClient(test_app)
+    root_res = web_client.get("/")
+    assert root_res.status_code == 200
+    assert "MVP4U Web" in root_res.text
+
+    asset_res = web_client.get("/asset.txt")
+    assert asset_res.status_code == 200
+    assert asset_res.text == "hello asset"
+
+    spa_res = web_client.get("/rankings")
+    assert spa_res.status_code == 200
+    assert "MVP4U Web" in spa_res.text
