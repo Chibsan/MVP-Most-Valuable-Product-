@@ -1,4 +1,5 @@
-import { useColorScheme } from "react-native";
+import React, { createContext, useContext, useEffect, useState } from "react";
+import { Appearance, useColorScheme } from "react-native";
 
 export const LIGHT_THEME = {
   isDark: false,
@@ -46,7 +47,36 @@ export const DARK_THEME = {
   modalBackdrop: "rgba(0,0,0,0.68)",
 };
 
+const ThemeContext = createContext(null);
+
+export function ThemeProvider({ children }) {
+  const hookScheme = useColorScheme();
+  const [scheme, setScheme] = useState(
+    () => hookScheme || Appearance.getColorScheme() || "light"
+  );
+
+  useEffect(() => {
+    if (hookScheme) {
+      setScheme(hookScheme);
+    }
+  }, [hookScheme]);
+
+  useEffect(() => {
+    const sub = Appearance.addChangeListener(({ colorScheme }) => {
+      if (colorScheme) {
+        setScheme(colorScheme);
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
+  const theme = scheme === "dark" ? DARK_THEME : LIGHT_THEME;
+  return <ThemeContext.Provider value={theme}>{children}</ThemeContext.Provider>;
+}
+
 export function useAppTheme() {
+  const ctx = useContext(ThemeContext);
   const scheme = useColorScheme();
+  if (ctx) return ctx;
   return scheme === "dark" ? DARK_THEME : LIGHT_THEME;
 }

@@ -5,11 +5,11 @@ import { StatusBar } from 'expo-status-bar';
 import HomeScreen from './screens/HomeScreen';
 import ScanScreen from './screens/ScanScreen';
 import RankingScreen from './screens/RankingScreen';
-import { useAppTheme } from './constants/theme';
+import { ThemeProvider, useAppTheme } from './constants/theme';
 
 const Stack = createNativeStackNavigator();
 
-export default function App() {
+function AppNavigator() {
   const theme = useAppTheme();
   const baseNavTheme = theme.isDark ? DarkTheme : DefaultTheme;
   const navTheme = {
@@ -40,5 +40,13 @@ export default function App() {
         <Stack.Screen name="Ranking" component={RankingScreen} options={{ title: 'Product Ranking' }} />
       </Stack.Navigator>
     </NavigationContainer>
+  );
+}
+
+export default function App() {
+  return (
+    <ThemeProvider>
+      <AppNavigator />
+    </ThemeProvider>
   );
 }
