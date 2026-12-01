@@ -49,15 +49,23 @@ export default function RankingScreen({ navigation }) {
       headerRight: () => (
         <TouchableOpacity
           onPress={() => setSettingsVisible(true)}
-          style={styles.headerSettingsBtn}
+          style={[
+            styles.headerSettingsBtn,
+            {
+              backgroundColor: theme.surfaceElevated,
+              borderColor: theme.border,
+            },
+          ]}
           accessibilityLabel="Default ranking settings"
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
-          <Text style={[styles.headerSettingsIcon, { color: theme.text }]}>⚙</Text>
+          <Text style={[styles.headerSettingsIcon, { color: theme.text }]}>
+            {"\u2699\uFE0E"} Default
+          </Text>
         </TouchableOpacity>
       ),
     });
-  }, [navigation, theme.text]);
+  }, [navigation, theme]);
 
   useEffect(() => {
     if (isFocused) {
@@ -599,12 +607,14 @@ const styles = StyleSheet.create({
     fontWeight: "bold",
   },
   headerSettingsBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
   },
   headerSettingsIcon: {
-    fontSize: 22,
-    color: "#333",
+    fontSize: 13,
+    fontWeight: "600",
   },
   modalBackdrop: {
     flex: 1,
