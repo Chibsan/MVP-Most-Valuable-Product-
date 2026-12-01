@@ -1,4 +1,5 @@
 {
+  "userInterfaceStyle": "automatic",
   "plugins": [
     "expo-status-bar"
   ]

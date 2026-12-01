@@ -14,6 +14,7 @@ import { Picker } from "@react-native-picker/picker";
 
 import { API_URL } from "../config";
 import { METRIC_ORDER, METRIC_SHORT_LABELS } from "../constants/metrics";
+import { useAppTheme } from "../constants/theme";
 
 const CATEGORIES = [
   { label: "✨ Auto-detect Category", value: "auto" },
@@ -27,6 +28,7 @@ const CATEGORIES = [
 ];
 
 export default function ScanScreen({ navigation }) {
+  const theme = useAppTheme();
   const [hasPermission, setHasPermission] = useState(null);
   const [scanned, setScanned] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -111,26 +113,43 @@ export default function ScanScreen({ navigation }) {
 
   if (hasPermission === null) {
     return (
-      <View style={styles.centerContainer}>
-        <ActivityIndicator size="large" color="#4A90E2" />
-        <Text style={styles.loadingText}>Requesting camera permission...</Text>
+      <View style={[styles.centerContainer, { backgroundColor: theme.background }]}>
+        <ActivityIndicator size="large" color={theme.primary} />
+        <Text style={[styles.loadingText, { color: theme.textSecondary }]}>
+          Requesting camera permission...
+        </Text>
       </View>
     );
   }
 
   if (hasPermission === false) {
     return (
-      <View style={styles.centerContainer}>
-        <Text style={styles.errorText}>Camera permission was denied.</Text>
-        <Text style={styles.subtitle}>You can still enter barcodes manually below:</Text>
+      <View style={[styles.centerContainer, { backgroundColor: theme.background }]}>
+        <Text style={[styles.errorText, { color: theme.dangerText }]}>
+          Camera permission was denied.
+        </Text>
+        <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
+          You can still enter barcodes manually below:
+        </Text>
         <TextInput
-          style={styles.manualInput}
+          style={[
+            styles.manualInput,
+            {
+              borderColor: theme.borderStrong,
+              backgroundColor: theme.surfaceElevated,
+              color: theme.text,
+            },
+          ]}
           placeholder="e.g. 7340191149779"
+          placeholderTextColor={theme.textMuted}
           value={manualBarcode}
           onChangeText={setManualBarcode}
           keyboardType="numeric"
         />
-        <TouchableOpacity style={styles.manualSubmitBtn} onPress={handleManualSubmit}>
+        <TouchableOpacity
+          style={[styles.manualSubmitBtn, { backgroundColor: theme.success }]}
+          onPress={handleManualSubmit}
+        >
           <Text style={styles.buttonText}>Submit Barcode</Text>
         </TouchableOpacity>
       </View>
@@ -164,34 +183,41 @@ export default function ScanScreen({ navigation }) {
 
       {/* Control Panel below the camera */}
       <ScrollView
-        style={styles.controls}
+        style={[styles.controls, { backgroundColor: theme.surface }]}
         contentContainerStyle={styles.controlsContent}
         keyboardShouldPersistTaps="handled"
       >
         {loading && (
-          <View style={styles.statusBox}>
-            <ActivityIndicator size="small" color="#4A90E2" />
-            <Text style={styles.statusText}>
+          <View style={[styles.statusBox, { backgroundColor: theme.surfaceAccent }]}>
+            <ActivityIndicator size="small" color={theme.primary} />
+            <Text style={[styles.statusText, { color: theme.primary }]}>
               Scanned: {scannedBarcode} — Looking up on Open Food Facts...
             </Text>
           </View>
         )}
 
         {errorMsg && (
-          <View style={styles.errorBox}>
-            <Text style={styles.errorBoxText}>{errorMsg}</Text>
+          <View style={[styles.errorBox, { backgroundColor: theme.dangerBg }]}>
+            <Text style={[styles.errorBoxText, { color: theme.dangerText }]}>{errorMsg}</Text>
           </View>
         )}
 
         {scannedProduct && (
-          <View style={styles.productCard}>
-            <Text style={styles.productTitle}>
+          <View
+            style={[
+              styles.productCard,
+              { backgroundColor: theme.surfaceAccent, borderLeftColor: theme.primary },
+            ]}
+          >
+            <Text style={[styles.productTitle, { color: theme.text }]}>
               {scannedProduct.name || `Barcode ${scannedProduct.barcode}`}
             </Text>
             {scannedProduct.brand && (
-              <Text style={styles.productBrand}>Brand: {scannedProduct.brand}</Text>
+              <Text style={[styles.productBrand, { color: theme.textSecondary }]}>
+                Brand: {scannedProduct.brand}
+              </Text>
             )}
-            <Text style={styles.productCategory}>
+            <Text style={[styles.productCategory, { color: theme.textMuted }]}>
               Category: {scannedProduct.category.toUpperCase()} {category === "auto" ? "✨ (auto-detected)" : ""}
               {scannedProduct.category_product_count > 0
                 ? ` • Ranked among ${scannedProduct.category_product_count} item${scannedProduct.category_product_count === 1 ? "" : "s"}`
@@ -205,14 +231,31 @@ export default function ScanScreen({ navigation }) {
                   if (!mData) return null;
                   const rankText = mData.rank != null ? `#${mData.rank}` : "N/R";
                   return (
-                    <View key={mKey} style={styles.nutrientPill}>
+                    <View
+                      key={mKey}
+                      style={[
+                        styles.nutrientPill,
+                        { backgroundColor: theme.surface, borderColor: theme.borderAccent },
+                      ]}
+                    >
                       <View style={styles.pillTopRow}>
-                        <Text style={styles.pillLabel}>{METRIC_SHORT_LABELS[mKey] || mKey}</Text>
-                        <Text style={[styles.pillRank, mData.rank == null && styles.pillRankMuted]}>
+                        <Text style={[styles.pillLabel, { color: theme.textSecondary }]}>
+                          {METRIC_SHORT_LABELS[mKey] || mKey}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.pillRank,
+                            { color: theme.primary, backgroundColor: theme.primarySoft },
+                            mData.rank == null && {
+                              color: theme.textMuted,
+                              backgroundColor: theme.surfaceMuted,
+                            },
+                          ]}
+                        >
                           {rankText}
                         </Text>
                       </View>
-                      <Text style={styles.pillValue}>
+                      <Text style={[styles.pillValue, { color: theme.text }]}>
                         {mData.value !== null && mData.value !== undefined
                           ? `${mData.value} ${mData.unit}`
                           : "-"}
@@ -224,30 +267,54 @@ export default function ScanScreen({ navigation }) {
             ) : scannedProduct.nutrition_facts && scannedProduct.nutrition_facts.length > 0 ? (
               <View style={styles.nutrientRow}>
                 {scannedProduct.nutrition_facts.map((f) => (
-                  <View key={f.metric} style={styles.nutrientPill}>
-                    <Text style={styles.pillLabel}>{METRIC_SHORT_LABELS[f.metric] || f.metric}</Text>
-                    <Text style={styles.pillValue}>
+                  <View
+                    key={f.metric}
+                    style={[
+                      styles.nutrientPill,
+                      { backgroundColor: theme.surface, borderColor: theme.borderAccent },
+                    ]}
+                  >
+                    <Text style={[styles.pillLabel, { color: theme.textSecondary }]}>
+                      {METRIC_SHORT_LABELS[f.metric] || f.metric}
+                    </Text>
+                    <Text style={[styles.pillValue, { color: theme.text }]}>
                       {f.value !== null ? `${f.value} ${f.unit}` : "-"}
                     </Text>
                   </View>
                 ))}
               </View>
             ) : (
-              <Text style={styles.noFactsText}>No nutrition facts recorded yet</Text>
+              <Text style={[styles.noFactsText, { color: theme.textMuted }]}>
+                No nutrition facts recorded yet
+              </Text>
             )}
           </View>
         )}
 
         {!scanned && (
           <>
-            <Text style={styles.label}>Category to assign:</Text>
-            <View style={styles.pickerContainer}>
+            <Text style={[styles.label, { color: theme.textSecondary }]}>
+              Category to assign:
+            </Text>
+            <View
+              style={[
+                styles.pickerContainer,
+                { borderColor: theme.border, backgroundColor: theme.surfaceElevated },
+              ]}
+            >
               <Picker
                 selectedValue={category}
                 onValueChange={(val) => setCategory(val)}
+                style={{ color: theme.text, backgroundColor: theme.surfaceElevated }}
+                dropdownIconColor={theme.textSecondary}
               >
                 {CATEGORIES.map((c) => (
-                  <Picker.Item key={c.value} label={c.label} value={c.value} />
+                  <Picker.Item
+                    key={c.value}
+                    label={c.label}
+                    value={c.value}
+                    color={theme.text}
+                  />
                 ))}
               </Picker>
             </View>
@@ -255,7 +322,10 @@ export default function ScanScreen({ navigation }) {
         )}
 
         {scanned ? (
-          <TouchableOpacity style={styles.rescanButton} onPress={handleRescan}>
+          <TouchableOpacity
+            style={[styles.rescanButton, { backgroundColor: theme.warning }]}
+            onPress={handleRescan}
+          >
             <Text style={styles.buttonText}>Scan Another Barcode</Text>
           </TouchableOpacity>
         ) : (
@@ -263,7 +333,7 @@ export default function ScanScreen({ navigation }) {
             style={styles.toggleManualBtn}
             onPress={() => setShowManualInput(!showManualInput)}
           >
-            <Text style={styles.toggleManualText}>
+            <Text style={[styles.toggleManualText, { color: theme.primary }]}>
               {showManualInput ? "Hide Manual Input" : "Or Enter Barcode Manually"}
             </Text>
           </TouchableOpacity>
@@ -272,22 +342,33 @@ export default function ScanScreen({ navigation }) {
         {showManualInput && !scanned && (
           <View style={styles.manualBox}>
             <TextInput
-              style={styles.manualInput}
+              style={[
+                styles.manualInput,
+                {
+                  borderColor: theme.borderStrong,
+                  backgroundColor: theme.surfaceElevated,
+                  color: theme.text,
+                },
+              ]}
               placeholder="e.g. 6414891801020"
+              placeholderTextColor={theme.textMuted}
               value={manualBarcode}
               onChangeText={setManualBarcode}
               onSubmitEditing={handleManualSubmit}
               returnKeyType="search"
               keyboardType="numeric"
             />
-            <TouchableOpacity style={styles.manualSubmitBtn} onPress={handleManualSubmit}>
+            <TouchableOpacity
+              style={[styles.manualSubmitBtn, { backgroundColor: theme.success }]}
+              onPress={handleManualSubmit}
+            >
               <Text style={styles.buttonText}>Look Up</Text>
             </TouchableOpacity>
           </View>
         )}
 
         <TouchableOpacity
-          style={styles.rankingButton}
+          style={[styles.rankingButton, { backgroundColor: theme.primary }]}
           onPress={() => navigation.navigate("Ranking")}
         >
           <Text style={styles.buttonText}>View Category Rankings</Text>

@@ -21,6 +21,7 @@ import {
   getSavedDefaultMetricKey,
   saveDefaultMetricKey,
 } from "../constants/metrics";
+import { useAppTheme } from "../constants/theme";
 
 const CATEGORY_OPTIONS = [
   { label: "All Items", value: "all" },
@@ -33,6 +34,7 @@ const CATEGORY_OPTIONS = [
 ];
 
 export default function RankingScreen({ navigation }) {
+  const theme = useAppTheme();
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -51,11 +53,11 @@ export default function RankingScreen({ navigation }) {
           accessibilityLabel="Default ranking settings"
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
-          <Text style={styles.headerSettingsIcon}>⚙</Text>
+          <Text style={[styles.headerSettingsIcon, { color: theme.text }]}>⚙</Text>
         </TouchableOpacity>
       ),
     });
-  }, [navigation]);
+  }, [navigation, theme.text]);
 
   useEffect(() => {
     if (isFocused) {
@@ -104,47 +106,75 @@ export default function RankingScreen({ navigation }) {
     const primaryUnit = item.metrics?.[item.primary_metric]?.unit || "";
 
     return (
-      <View style={styles.card}>
+      <View style={[styles.card, { backgroundColor: theme.surface }]}>
         <View style={styles.cardHeader}>
-          <View style={[styles.rankBadge, !isRanked && styles.unrankedBadge]}>
-            <Text style={styles.rankText}>
+          <View
+            style={[
+              styles.rankBadge,
+              { backgroundColor: isRanked ? theme.primarySoft : theme.surfaceMuted },
+            ]}
+          >
+            <Text
+              style={[
+                styles.rankText,
+                { color: isRanked ? theme.primary : theme.textMuted },
+              ]}
+            >
               {isRanked ? `#${item.rank}` : "N/R"}
             </Text>
           </View>
 
           <View style={styles.headerInfo}>
-            <Text style={styles.productName} numberOfLines={2}>
+            <Text style={[styles.productName, { color: theme.text }]} numberOfLines={2}>
               {item.name || `Product ${item.barcode}`}
             </Text>
-            {item.brand && <Text style={styles.productBrand}>{item.brand}</Text>}
+            {item.brand && (
+              <Text style={[styles.productBrand, { color: theme.textSecondary }]}>
+                {item.brand}
+              </Text>
+            )}
           </View>
 
           <View style={styles.primaryValueContainer}>
-            <Text style={styles.primaryValue}>
+            <Text style={[styles.primaryValue, { color: theme.text }]}>
               {primaryVal !== null ? `${primaryVal}` : "N/A"}
             </Text>
-            <Text style={styles.primaryUnit}>{primaryUnit}</Text>
+            <Text style={[styles.primaryUnit, { color: theme.textMuted }]}>
+              {primaryUnit}
+            </Text>
           </View>
         </View>
 
         {item.metrics && (
-          <View style={styles.metricsRow}>
+          <View style={[styles.metricsRow, { borderColor: theme.border }]}>
             {METRIC_ORDER.map((mKey) => {
               if (mKey === item.primary_metric) return null;
               const mData = item.metrics[mKey];
               if (!mData) return null;
               const hasRank = mData.rank !== null && mData.rank !== undefined;
               return (
-                <View key={mKey} style={styles.miniMetric}>
+                <View
+                  key={mKey}
+                  style={[styles.miniMetric, { backgroundColor: theme.surfaceElevated }]}
+                >
                   <View style={styles.miniTopRow}>
-                    <Text style={styles.miniLabel}>
+                    <Text style={[styles.miniLabel, { color: theme.textMuted }]}>
                       {METRIC_SHORT_LABELS[mKey] || mKey.slice(0, 4)}
                     </Text>
-                    <Text style={[styles.miniRank, !hasRank && styles.miniRankMuted]}>
+                    <Text
+                      style={[
+                        styles.miniRank,
+                        { color: theme.primary, backgroundColor: theme.primarySoft },
+                        !hasRank && {
+                          color: theme.textMuted,
+                          backgroundColor: theme.surfaceMuted,
+                        },
+                      ]}
+                    >
                       {hasRank ? `#${mData.rank}` : "N/R"}
                     </Text>
                   </View>
-                  <Text style={styles.miniVal}>
+                  <Text style={[styles.miniVal, { color: theme.text }]}>
                     {mData.value !== null && mData.value !== undefined ? `${mData.value}` : "-"}
                   </Text>
                 </View>
@@ -154,17 +184,31 @@ export default function RankingScreen({ navigation }) {
         )}
 
         <View style={styles.footerRow}>
-          <Text style={styles.barcodeText}>Barcode: {item.barcode}</Text>
-          <Text style={styles.categoryBadge}>{item.category.toUpperCase()}</Text>
+          <Text style={[styles.barcodeText, { color: theme.textMuted }]}>
+            Barcode: {item.barcode}
+          </Text>
+          <Text
+            style={[
+              styles.categoryBadge,
+              { color: theme.primary, backgroundColor: theme.surfaceAccent },
+            ]}
+          >
+            {item.category.toUpperCase()}
+          </Text>
         </View>
       </View>
     );
   };
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
       {/* Metric Selector Tabs */}
-      <View style={styles.metricBar}>
+      <View
+        style={[
+          styles.metricBar,
+          { backgroundColor: theme.surface, borderColor: theme.border },
+        ]}
+      >
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
           {METRIC_OPTIONS.map((opt) => {
             const isActive =
@@ -172,10 +216,20 @@ export default function RankingScreen({ navigation }) {
             return (
               <TouchableOpacity
                 key={`${opt.metric}-${opt.direction}`}
-                style={[styles.chip, isActive && styles.activeChip]}
+                style={[
+                  styles.chip,
+                  { backgroundColor: theme.surfaceMuted },
+                  isActive && { backgroundColor: theme.primary },
+                ]}
                 onPress={() => handleMetricSelect(opt)}
               >
-                <Text style={[styles.chipText, isActive && styles.activeChipText]}>
+                <Text
+                  style={[
+                    styles.chipText,
+                    { color: theme.textSecondary },
+                    isActive && styles.activeChipText,
+                  ]}
+                >
                   {opt.label}
                 </Text>
               </TouchableOpacity>
@@ -185,19 +239,32 @@ export default function RankingScreen({ navigation }) {
       </View>
 
       {/* Category Filter Tabs */}
-      <View style={styles.categoryBar}>
+      <View
+        style={[
+          styles.categoryBar,
+          { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
+        ]}
+      >
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
           {CATEGORY_OPTIONS.map((cat) => {
             const isActive = cat.value === activeCategory;
             return (
               <TouchableOpacity
                 key={cat.value}
-                style={[styles.categoryChip, isActive && styles.activeCategoryChip]}
+                style={[
+                  styles.categoryChip,
+                  { backgroundColor: theme.surface, borderColor: theme.border },
+                  isActive && {
+                    backgroundColor: theme.categoryActiveBg,
+                    borderColor: theme.categoryActiveBg,
+                  },
+                ]}
                 onPress={() => handleCategorySelect(cat)}
               >
                 <Text
                   style={[
                     styles.categoryChipText,
+                    { color: theme.textSecondary },
                     isActive && styles.activeCategoryChipText,
                   ]}
                 >
@@ -211,7 +278,7 @@ export default function RankingScreen({ navigation }) {
 
       {/* Main List */}
       {loading && !refreshing ? (
-        <ActivityIndicator size="large" color="#4A90E2" style={styles.loader} />
+        <ActivityIndicator size="large" color={theme.primary} style={styles.loader} />
       ) : (
         <FlatList
           data={products}
@@ -225,8 +292,10 @@ export default function RankingScreen({ navigation }) {
           contentContainerStyle={styles.listContent}
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
-              <Text style={styles.emptyTitle}>No products scanned yet</Text>
-              <Text style={styles.emptySubtitle}>
+              <Text style={[styles.emptyTitle, { color: theme.text }]}>
+                No products scanned yet
+              </Text>
+              <Text style={[styles.emptySubtitle, { color: theme.textMuted }]}>
                 Scan your first grocery barcode to see its nutritional ranking!
               </Text>
             </View>
@@ -236,7 +305,7 @@ export default function RankingScreen({ navigation }) {
 
       {/* Bottom CTA Button */}
       <TouchableOpacity
-        style={styles.scanButton}
+        style={[styles.scanButton, { backgroundColor: theme.primary }]}
         onPress={() => navigation.navigate("Scan")}
       >
         <Text style={styles.scanButtonText}>Scan Another Product</Text>
@@ -250,12 +319,17 @@ export default function RankingScreen({ navigation }) {
         onRequestClose={() => setSettingsVisible(false)}
       >
         <Pressable
-          style={styles.modalBackdrop}
+          style={[styles.modalBackdrop, { backgroundColor: theme.modalBackdrop }]}
           onPress={() => setSettingsVisible(false)}
         >
-          <Pressable style={styles.modalCard} onPress={() => {}}>
-            <Text style={styles.modalTitle}>Default Ranking Mode</Text>
-            <Text style={styles.modalSubtitle}>
+          <Pressable
+            style={[styles.modalCard, { backgroundColor: theme.surface }]}
+            onPress={() => {}}
+          >
+            <Text style={[styles.modalTitle, { color: theme.text }]}>
+              Default Ranking Mode
+            </Text>
+            <Text style={[styles.modalSubtitle, { color: theme.textSecondary }]}>
               Choose which nutrient is selected by default when opening Product Ranking.
             </Text>
 
@@ -264,27 +338,42 @@ export default function RankingScreen({ navigation }) {
               return (
                 <TouchableOpacity
                   key={opt.metric}
-                  style={[styles.modalOption, isSelected && styles.modalOptionSelected]}
+                  style={[
+                    styles.modalOption,
+                    {
+                      borderColor: theme.border,
+                      backgroundColor: theme.surfaceElevated,
+                    },
+                    isSelected && {
+                      borderColor: theme.primary,
+                      backgroundColor: theme.surfaceAccent,
+                    },
+                  ]}
                   onPress={() => handleSelectDefaultMetric(opt)}
                 >
                   <Text
                     style={[
                       styles.modalOptionText,
-                      isSelected && styles.modalOptionTextSelected,
+                      { color: theme.text },
+                      isSelected && { color: theme.primary, fontWeight: "700" },
                     ]}
                   >
                     {opt.label}
                   </Text>
-                  <Text style={styles.modalRadio}>{isSelected ? "●" : "○"}</Text>
+                  <Text style={[styles.modalRadio, { color: theme.primary }]}>
+                    {isSelected ? "●" : "○"}
+                  </Text>
                 </TouchableOpacity>
               );
             })}
 
             <TouchableOpacity
-              style={styles.modalCloseBtn}
+              style={[styles.modalCloseBtn, { backgroundColor: theme.surfaceMuted }]}
               onPress={() => setSettingsVisible(false)}
             >
-              <Text style={styles.modalCloseText}>Close</Text>
+              <Text style={[styles.modalCloseText, { color: theme.textSecondary }]}>
+                Close
+              </Text>
             </TouchableOpacity>
           </Pressable>
         </Pressable>
