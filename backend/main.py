@@ -1,3 +1,4 @@
+import os
 import time
 import logging
 from fastapi import FastAPI, Depends, HTTPException, Query
@@ -42,11 +43,13 @@ app = FastAPI(
     version="1.0.0",
 )
 
-# Allow client connections (including Expo on LAN/Tailscale)
+# Allow client connections (including Expo on LAN/Tailscale or hosted frontends)
+raw_origins = os.getenv("CORS_ALLOW_ORIGINS", "*").strip()
+allow_origins = [o.strip() for o in raw_origins.split(",") if o.strip()] or ["*"]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=allow_origins,
+    allow_credentials="*" not in allow_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
