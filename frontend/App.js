@@ -1,16 +1,40 @@
 import React from 'react';
-import { NavigationContainer } from '@react-navigation/native';
+import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { StatusBar } from 'expo-status-bar';
 import HomeScreen from './screens/HomeScreen';
 import ScanScreen from './screens/ScanScreen';
 import RankingScreen from './screens/RankingScreen';
+import { useAppTheme } from './constants/theme';
 
 const Stack = createNativeStackNavigator();
 
 export default function App() {
+  const theme = useAppTheme();
+  const baseNavTheme = theme.isDark ? DarkTheme : DefaultTheme;
+  const navTheme = {
+    ...baseNavTheme,
+    colors: {
+      ...baseNavTheme.colors,
+      background: theme.background,
+      card: theme.surface,
+      text: theme.text,
+      border: theme.border,
+      primary: theme.primary,
+    },
+  };
+
   return (
-    <NavigationContainer>
-      <Stack.Navigator initialRouteName="Home">
+    <NavigationContainer theme={navTheme}>
+      <StatusBar style="auto" />
+      <Stack.Navigator
+        initialRouteName="Home"
+        screenOptions={{
+          headerStyle: { backgroundColor: theme.surface },
+          headerTintColor: theme.text,
+          headerTitleStyle: { color: theme.text },
+        }}
+      >
         <Stack.Screen name="Home" component={HomeScreen} options={{ title: 'MVP4U' }} />
         <Stack.Screen name="Scan" component={ScanScreen} options={{ title: 'Scan Product' }} />
         <Stack.Screen name="Ranking" component={RankingScreen} options={{ title: 'Product Ranking' }} />
