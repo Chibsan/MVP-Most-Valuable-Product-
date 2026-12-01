@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from services.ranking import calculate_rankings
+from services.ranking import calculate_rankings, get_product_nutrient_metrics
 
 
 @dataclass
@@ -110,3 +110,33 @@ def test_unranked_placed_after_reliable():
     assert ranked[1].name == "Missing Protein"
     assert ranked[1].rank is None
     assert ranked[1].display_position == 2
+
+
+def test_get_product_nutrient_metrics_all_ranks():
+    p1 = MockProduct(
+        id=1,
+        barcode="111",
+        name="High Protein High Cal",
+        nutrition_facts=[
+            MockFact("protein", 25.0),
+            MockFact("calories", 350.0, unit="kcal"),
+            MockFact("fat", 20.0),
+        ],
+    )
+    p2 = MockProduct(
+        id=2,
+        barcode="222",
+        name="Low Protein Low Cal",
+        nutrition_facts=[
+            MockFact("protein", 12.0),
+            MockFact("calories", 180.0, unit="kcal"),
+            MockFact("fat", 8.0),
+        ],
+    )
+
+    metrics = get_product_nutrient_metrics([p1, p2], target_product_id=1)
+    assert metrics["protein"]["rank"] == 1
+    assert metrics["calories"]["rank"] == 2
+    assert metrics["fat"]["rank"] == 2
+    assert metrics["carbohydrates"]["rank"] is None
+    assert metrics["fibre"]["rank"] is None
