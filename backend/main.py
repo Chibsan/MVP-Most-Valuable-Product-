@@ -1,8 +1,10 @@
 import os
 import time
 import logging
+from pathlib import Path
 from fastapi import FastAPI, Depends, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import OperationalError
 from pydantic import BaseModel
@@ -270,3 +272,32 @@ def get_product(barcode: str, db: Session = Depends(get_db)):
     if not product:
         raise HTTPException(status_code=404, detail="Product not found in local database.")
     return _build_product_response(product, db)
+
+
+def mount_static_web(application: FastAPI, web_dir: Path | None = None) -> bool:
+    """Serve exported Expo Web assets on '/' when available (single-port mode)."""
+    env_dir = os.getenv("STATIC_WEB_DIR")
+    target_dir = (
+        web_dir
+        if web_dir is not None
+        else (Path(env_dir) if env_dir else Path(__file__).resolve().parent.parent / "frontend" / "dist")
+    ).resolve()
+    index_file = target_dir / "index.html"
+    if not index_file.is_file():
+        return False
+
+    @application.get("/", include_in_schema=False)
+    def serve_web_root():
+        return FileResponse(index_file)
+
+    @application.get("/{full_path:path}", include_in_schema=False)
+    def serve_web_spa(full_path: str):
+        candidate = (target_dir / full_path).resolve()
+        if candidate.is_relative_to(target_dir) and candidate.is_file():
+            return FileResponse(candidate)
+        return FileResponse(index_file)
+
+    return True
+
+
+mount_static_web(app)

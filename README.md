@@ -12,7 +12,29 @@ Cross-platform grocery comparison and barcode scanning application with a FastAP
 
 ---
 
-## 1. Start Backend & Database
+## Quick Start (No Docker — Local & GitHub Codespaces)
+
+For quick local demos or GitHub Codespaces, FastAPI uses local SQLite automatically and can serve the exported Expo Web UI on a **single port (`8000`)**—no Docker, no two-terminal setup, and no Codespaces port-visibility workarounds needed:
+
+```bash
+# 1. Build the web UI once (or after frontend edits)
+cd frontend
+bun install
+bunx expo export --platform web
+
+# 2. Start the single-port server (API + Web UI)
+cd ../backend
+uv run uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+Then open `http://localhost:8000` (or the forwarded port `8000` URL in Codespaces).
+
+- **Using a Hosted Backend:** Set `EXPO_PUBLIC_API_URL=https://your-backend-url` in `frontend/.env` (see `frontend/.env.example`) and run `bun run web` or `bun run start` without running Python locally.
+- **Backend Tests (No Docker):** `cd backend && uv run pytest tests/ -v`
+
+---
+
+## 1. Start Backend & Database (Docker / PostgreSQL)
 
 ```bash
 # Using Docker
