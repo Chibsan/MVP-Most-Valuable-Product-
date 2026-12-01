@@ -13,11 +13,39 @@ export const METRIC_SHORT_LABELS = Object.fromEntries(
 );
 
 export const DEFAULT_METRIC_KEY = "protein";
+const STORAGE_KEY = "mvp4u.default_ranking_metric";
+let inMemoryDefaultMetric = DEFAULT_METRIC_KEY;
+
+export function getSavedDefaultMetricKey() {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      const stored = window.localStorage.getItem(STORAGE_KEY);
+      if (stored && METRIC_OPTIONS.some((opt) => opt.metric === stored)) {
+        inMemoryDefaultMetric = stored;
+        return stored;
+      }
+    }
+  } catch {
+    // Ignore storage access errors (e.g. private browsing)
+  }
+  return inMemoryDefaultMetric;
+}
+
+export function saveDefaultMetricKey(metricKey) {
+  if (!METRIC_OPTIONS.some((opt) => opt.metric === metricKey)) return;
+  inMemoryDefaultMetric = metricKey;
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      window.localStorage.setItem(STORAGE_KEY, metricKey);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
 
 /**
  * Resolve the user's default ranking metric option.
- * Centralized here so future Settings persistence can plug in cleanly.
  */
-export function getDefaultMetricOption(preferredMetric = DEFAULT_METRIC_KEY) {
+export function getDefaultMetricOption(preferredMetric = getSavedDefaultMetricKey()) {
   return METRIC_OPTIONS.find((opt) => opt.metric === preferredMetric) || METRIC_OPTIONS[0];
 }

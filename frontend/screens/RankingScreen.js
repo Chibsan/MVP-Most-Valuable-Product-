@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useLayoutEffect } from "react";
 import {
   View,
   Text,
@@ -7,6 +7,8 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   ScrollView,
+  Modal,
+  Pressable,
 } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
 
@@ -16,6 +18,8 @@ import {
   METRIC_ORDER,
   METRIC_SHORT_LABELS,
   getDefaultMetricOption,
+  getSavedDefaultMetricKey,
+  saveDefaultMetricKey,
 } from "../constants/metrics";
 
 const CATEGORY_OPTIONS = [
@@ -33,8 +37,25 @@ export default function RankingScreen({ navigation }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [activeMetric, setActiveMetric] = useState(() => getDefaultMetricOption());
+  const [defaultMetricKey, setDefaultMetricKey] = useState(() => getSavedDefaultMetricKey());
+  const [settingsVisible, setSettingsVisible] = useState(false);
   const [activeCategory, setActiveCategory] = useState("all");
   const isFocused = useIsFocused();
+
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerRight: () => (
+        <TouchableOpacity
+          onPress={() => setSettingsVisible(true)}
+          style={styles.headerSettingsBtn}
+          accessibilityLabel="Default ranking settings"
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <Text style={styles.headerSettingsIcon}>⚙</Text>
+        </TouchableOpacity>
+      ),
+    });
+  }, [navigation]);
 
   useEffect(() => {
     if (isFocused) {
@@ -68,6 +89,13 @@ export default function RankingScreen({ navigation }) {
 
   const handleCategorySelect = (cat) => {
     setActiveCategory(cat.value);
+  };
+
+  const handleSelectDefaultMetric = (opt) => {
+    saveDefaultMetricKey(opt.metric);
+    setDefaultMetricKey(opt.metric);
+    setActiveMetric(opt);
+    setSettingsVisible(false);
   };
 
   const renderItem = ({ item }) => {
@@ -213,6 +241,54 @@ export default function RankingScreen({ navigation }) {
       >
         <Text style={styles.scanButtonText}>Scan Another Product</Text>
       </TouchableOpacity>
+
+      {/* Default Ranking Mode Settings Modal */}
+      <Modal
+        visible={settingsVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSettingsVisible(false)}
+      >
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => setSettingsVisible(false)}
+        >
+          <Pressable style={styles.modalCard} onPress={() => {}}>
+            <Text style={styles.modalTitle}>Default Ranking Mode</Text>
+            <Text style={styles.modalSubtitle}>
+              Choose which nutrient is selected by default when opening Product Ranking.
+            </Text>
+
+            {METRIC_OPTIONS.map((opt) => {
+              const isSelected = opt.metric === defaultMetricKey;
+              return (
+                <TouchableOpacity
+                  key={opt.metric}
+                  style={[styles.modalOption, isSelected && styles.modalOptionSelected]}
+                  onPress={() => handleSelectDefaultMetric(opt)}
+                >
+                  <Text
+                    style={[
+                      styles.modalOptionText,
+                      isSelected && styles.modalOptionTextSelected,
+                    ]}
+                  >
+                    {opt.label}
+                  </Text>
+                  <Text style={styles.modalRadio}>{isSelected ? "●" : "○"}</Text>
+                </TouchableOpacity>
+              );
+            })}
+
+            <TouchableOpacity
+              style={styles.modalCloseBtn}
+              onPress={() => setSettingsVisible(false)}
+            >
+              <Text style={styles.modalCloseText}>Close</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -432,5 +508,84 @@ const styles = StyleSheet.create({
     color: "#ffffff",
     fontSize: 16,
     fontWeight: "bold",
+  },
+  headerSettingsBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  headerSettingsIcon: {
+    fontSize: 22,
+    color: "#333",
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 20,
+  },
+  modalCard: {
+    width: "100%",
+    maxWidth: 360,
+    backgroundColor: "#ffffff",
+    borderRadius: 14,
+    padding: 18,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: "bold",
+    color: "#1c1e21",
+    marginBottom: 4,
+  },
+  modalSubtitle: {
+    fontSize: 13,
+    color: "#606770",
+    marginBottom: 14,
+  },
+  modalOption: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 11,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#e4e6eb",
+    marginBottom: 8,
+    backgroundColor: "#fafbfc",
+  },
+  modalOptionSelected: {
+    borderColor: "#4A90E2",
+    backgroundColor: "#eef6ff",
+  },
+  modalOptionText: {
+    fontSize: 15,
+    fontWeight: "500",
+    color: "#333",
+  },
+  modalOptionTextSelected: {
+    color: "#4A90E2",
+    fontWeight: "700",
+  },
+  modalRadio: {
+    fontSize: 16,
+    color: "#4A90E2",
+  },
+  modalCloseBtn: {
+    marginTop: 6,
+    paddingVertical: 10,
+    alignItems: "center",
+    borderRadius: 8,
+    backgroundColor: "#f0f2f5",
+  },
+  modalCloseText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#4b4f56",
   },
 });
