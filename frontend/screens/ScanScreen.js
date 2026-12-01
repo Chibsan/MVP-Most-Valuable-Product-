@@ -13,6 +13,7 @@ import { CameraView, Camera } from "expo-camera";
 import { Picker } from "@react-native-picker/picker";
 
 import { API_URL } from "../config";
+import { METRIC_ORDER, METRIC_SHORT_LABELS } from "../constants/metrics";
 
 const CATEGORIES = [
   { label: "✨ Auto-detect Category", value: "auto" },
@@ -192,13 +193,39 @@ export default function ScanScreen({ navigation }) {
             )}
             <Text style={styles.productCategory}>
               Category: {scannedProduct.category.toUpperCase()} {category === "auto" ? "✨ (auto-detected)" : ""}
+              {scannedProduct.category_product_count > 0
+                ? ` • Ranked among ${scannedProduct.category_product_count} item${scannedProduct.category_product_count === 1 ? "" : "s"}`
+                : ""}
             </Text>
 
-            {scannedProduct.nutrition_facts && scannedProduct.nutrition_facts.length > 0 ? (
+            {scannedProduct.metrics && Object.keys(scannedProduct.metrics).length > 0 ? (
               <View style={styles.nutrientRow}>
-                {scannedProduct.nutrition_facts.slice(0, 4).map((f) => (
+                {METRIC_ORDER.map((mKey) => {
+                  const mData = scannedProduct.metrics[mKey];
+                  if (!mData) return null;
+                  const rankText = mData.rank != null ? `#${mData.rank}` : "N/R";
+                  return (
+                    <View key={mKey} style={styles.nutrientPill}>
+                      <View style={styles.pillTopRow}>
+                        <Text style={styles.pillLabel}>{METRIC_SHORT_LABELS[mKey] || mKey}</Text>
+                        <Text style={[styles.pillRank, mData.rank == null && styles.pillRankMuted]}>
+                          {rankText}
+                        </Text>
+                      </View>
+                      <Text style={styles.pillValue}>
+                        {mData.value !== null && mData.value !== undefined
+                          ? `${mData.value} ${mData.unit}`
+                          : "-"}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+            ) : scannedProduct.nutrition_facts && scannedProduct.nutrition_facts.length > 0 ? (
+              <View style={styles.nutrientRow}>
+                {scannedProduct.nutrition_facts.map((f) => (
                   <View key={f.metric} style={styles.nutrientPill}>
-                    <Text style={styles.pillLabel}>{f.metric}</Text>
+                    <Text style={styles.pillLabel}>{METRIC_SHORT_LABELS[f.metric] || f.metric}</Text>
                     <Text style={styles.pillValue}>
                       {f.value !== null ? `${f.value} ${f.unit}` : "-"}
                     </Text>
@@ -359,17 +386,38 @@ const styles = StyleSheet.create({
   productTitle: { fontSize: 16, fontWeight: "bold", color: "#1a1a1a" },
   productBrand: { fontSize: 13, color: "#555", marginTop: 2 },
   productCategory: { fontSize: 12, color: "#888", marginTop: 2, fontWeight: "500" },
-  nutrientRow: { flexDirection: "row", marginTop: 8, gap: 6 },
+  nutrientRow: { flexDirection: "row", flexWrap: "wrap", marginTop: 8, gap: 6 },
   nutrientPill: {
     backgroundColor: "#fff",
-    paddingVertical: 4,
+    paddingVertical: 5,
     paddingHorizontal: 8,
     borderRadius: 6,
     borderWidth: 1,
     borderColor: "#d0e3ff",
+    minWidth: 76,
   },
-  pillLabel: { fontSize: 10, color: "#666", textTransform: "capitalize" },
-  pillValue: { fontSize: 12, fontWeight: "bold", color: "#4A90E2" },
+  pillTopRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 6,
+    marginBottom: 2,
+  },
+  pillLabel: { fontSize: 10, color: "#666", textTransform: "uppercase", fontWeight: "600" },
+  pillRank: {
+    fontSize: 10,
+    fontWeight: "bold",
+    color: "#4A90E2",
+    backgroundColor: "#e8f2ff",
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 4,
+  },
+  pillRankMuted: {
+    color: "#888",
+    backgroundColor: "#f0f0f0",
+  },
+  pillValue: { fontSize: 12, fontWeight: "bold", color: "#1a1a1a" },
   noFactsText: { fontSize: 12, color: "#999", marginTop: 6, fontStyle: "italic" },
   rescanButton: {
     backgroundColor: "#FF9500",

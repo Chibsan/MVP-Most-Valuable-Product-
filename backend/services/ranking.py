@@ -198,3 +198,16 @@ def calculate_rankings(
         )
 
     return ranked_results
+
+
+def get_product_nutrient_metrics(
+    products: list[Any],
+    target_product_id: int,
+) -> dict[str, dict[str, Any]]:
+    """Return all-nutrient values and dense category ranks for a single product."""
+    if not products:
+        return {}
+    for item in calculate_rankings(products=products):
+        if item.id == target_product_id:
+            return item.metrics
+    return {}

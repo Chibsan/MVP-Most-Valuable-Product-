@@ -63,18 +63,22 @@ def test_post_product_and_ranking_flow(client):
     rankings = rank_res.json()
     assert len(rankings) == 2
 
-    # Valio (26g) should be rank #1
+    # Valio (26g) should be rank #1 in protein, but rank #2 in calories and fat
     assert rankings[0]["barcode"] == "6408430341917"
     assert rankings[0]["rank"] == 1
     assert rankings[0]["primary_value"] == 26.0
+    assert rankings[0]["metrics"]["calories"]["rank"] == 2
+    assert rankings[0]["metrics"]["fat"]["rank"] == 2
 
-    # Coop (21g) should be rank #2
+    # Coop (21g) should be rank #2 in protein, but rank #1 in calories and fat
     assert rankings[1]["barcode"] == "7340191149779"
     assert rankings[1]["rank"] == 2
     assert rankings[1]["primary_value"] == 21.0
+    assert rankings[1]["metrics"]["calories"]["rank"] == 1
+    assert rankings[1]["metrics"]["fat"]["rank"] == 1
 
-    # 5. Check ranking by calories (least calories)
-    cal_res = client.get("/products/ranking?category=cheese&metric=calories&direction=least")
+    # 5. Check ranking by calories without explicit direction (defaults to least calories)
+    cal_res = client.get("/products/ranking?category=cheese&metric=calories")
     assert cal_res.status_code == 200
     cal_rankings = cal_res.json()
 
@@ -82,6 +86,16 @@ def test_post_product_and_ranking_flow(client):
     assert cal_rankings[0]["barcode"] == "7340191149779"
     assert cal_rankings[0]["rank"] == 1
     assert cal_rankings[0]["primary_value"] == 298.0
+    assert cal_rankings[0]["metrics"]["protein"]["rank"] == 2
+
+    # 6. Check GET /products/{barcode} returns all-nutrient category ranks
+    detail_res = client.get("/products/7340191149779")
+    assert detail_res.status_code == 200
+    detail = detail_res.json()
+    assert detail["category_product_count"] == 2
+    assert detail["metrics"]["protein"]["rank"] == 2
+    assert detail["metrics"]["calories"]["rank"] == 1
+    assert detail["metrics"]["fat"]["rank"] == 1
 
 
 def test_auto_category_detection(client):

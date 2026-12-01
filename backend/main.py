@@ -85,8 +85,24 @@ class ProductResponse(BaseModel):
     image_url: str | None
     score: float = 0.0
     nutrition_facts: list[NutritionFactOut] = []
+    metrics: dict[str, Any] = {}
+    category_product_count: int = 0
 
     model_config = {"from_attributes": True}
+
+
+def _build_product_response(product: models.Product, db: Session) -> ProductResponse:
+    """Attach per-nutrient dense category ranks to a ProductResponse."""
+    category_products = (
+        db.query(models.Product)
+        .filter(models.Product.category == product.category)
+        .all()
+    )
+    metrics = ranking.get_product_nutrient_metrics(category_products, product.id)
+    base = ProductResponse.model_validate(product)
+    base.metrics = metrics
+    base.category_product_count = len(category_products)
+    return base
 
 
 class RankedItemOut(BaseModel):
@@ -141,7 +157,7 @@ def add_product(payload: ProductCreate, db: Session = Depends(get_db)):
             existing.category = requested_category
             db.commit()
             db.refresh(existing)
-        return existing
+        return _build_product_response(existing, db)
 
     # Query Open Food Facts for real product identity and nutrients
     name = None
@@ -197,16 +213,17 @@ def add_product(payload: ProductCreate, db: Session = Depends(get_db)):
 
     db.commit()
     db.refresh(product)
-    return product
+    return _build_product_response(product, db)
 
 
 @app.get("/products/ranking", response_model=list[RankedItemOut])
 def get_ranking(
     category: str | None = Query(None, description="Filter ranking by product category"),
     metric: str = Query("protein", description="Primary metric: protein, calories, fat, fibre, carbohydrates"),
-    direction: str = Query("most", description="Direction: most or least"),
+    direction: str | None = Query(None, description="Direction: most or least (defaults per metric)"),
     db: Session = Depends(get_db),
 ):
+    resolved_direction = direction or ranking.DEFAULT_DIRECTIONS.get(metric, "most")
     query = db.query(models.Product)
     if category and category.strip().lower() not in ("all", ""):
         query = query.filter(models.Product.category == category.strip().lower())
@@ -218,7 +235,7 @@ def get_ranking(
     ranked = ranking.calculate_rankings(
         products=products,
         primary_metric=metric,
-        primary_direction=direction,
+        primary_direction=resolved_direction,
     )
 
     results = []
@@ -249,4 +266,4 @@ def get_product(barcode: str, db: Session = Depends(get_db)):
     product = db.query(models.Product).filter(models.Product.barcode == barcode.strip()).first()
     if not product:
         raise HTTPException(status_code=404, detail="Product not found in local database.")
-    return product
+    return _build_product_response(product, db)

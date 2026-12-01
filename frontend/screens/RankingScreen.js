@@ -11,14 +11,12 @@ import {
 import { useIsFocused } from "@react-navigation/native";
 
 import { API_URL } from "../config";
-
-const METRIC_OPTIONS = [
-  { label: "Most Protein", metric: "protein", direction: "most" },
-  { label: "Least Calories", metric: "calories", direction: "least" },
-  { label: "Least Fat", metric: "fat", direction: "least" },
-  { label: "Most Fibre", metric: "fibre", direction: "most" },
-  { label: "Least Carbs", metric: "carbohydrates", direction: "least" },
-];
+import {
+  METRIC_OPTIONS,
+  METRIC_ORDER,
+  METRIC_SHORT_LABELS,
+  getDefaultMetricOption,
+} from "../constants/metrics";
 
 const CATEGORY_OPTIONS = [
   { label: "All Items", value: "all" },
@@ -34,7 +32,7 @@ export default function RankingScreen({ navigation }) {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [activeMetric, setActiveMetric] = useState(METRIC_OPTIONS[0]);
+  const [activeMetric, setActiveMetric] = useState(() => getDefaultMetricOption());
   const [activeCategory, setActiveCategory] = useState("all");
   const isFocused = useIsFocused();
 
@@ -103,13 +101,23 @@ export default function RankingScreen({ navigation }) {
 
         {item.metrics && (
           <View style={styles.metricsRow}>
-            {Object.entries(item.metrics).map(([mKey, mData]) => {
+            {METRIC_ORDER.map((mKey) => {
               if (mKey === item.primary_metric) return null;
+              const mData = item.metrics[mKey];
+              if (!mData) return null;
+              const hasRank = mData.rank !== null && mData.rank !== undefined;
               return (
                 <View key={mKey} style={styles.miniMetric}>
-                  <Text style={styles.miniLabel}>{mKey.slice(0, 4)}</Text>
+                  <View style={styles.miniTopRow}>
+                    <Text style={styles.miniLabel}>
+                      {METRIC_SHORT_LABELS[mKey] || mKey.slice(0, 4)}
+                    </Text>
+                    <Text style={[styles.miniRank, !hasRank && styles.miniRankMuted]}>
+                      {hasRank ? `#${mData.rank}` : "N/R"}
+                    </Text>
+                  </View>
                   <Text style={styles.miniVal}>
-                    {mData.value !== null ? `${mData.value}` : "-"}
+                    {mData.value !== null && mData.value !== undefined ? `${mData.value}` : "-"}
                   </Text>
                 </View>
               );
@@ -334,14 +342,35 @@ const styles = StyleSheet.create({
   miniMetric: {
     flex: 1,
     backgroundColor: "#f8f9fa",
-    paddingVertical: 4,
+    paddingVertical: 5,
+    paddingHorizontal: 4,
     borderRadius: 6,
     alignItems: "center",
+  },
+  miniTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginBottom: 2,
   },
   miniLabel: {
     fontSize: 10,
     color: "#8a8d91",
     textTransform: "uppercase",
+    fontWeight: "600",
+  },
+  miniRank: {
+    fontSize: 10,
+    fontWeight: "bold",
+    color: "#4A90E2",
+    backgroundColor: "#e8f2ff",
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 4,
+  },
+  miniRankMuted: {
+    color: "#8a8d91",
+    backgroundColor: "#eceef1",
   },
   miniVal: {
     fontSize: 12,
