@@ -370,6 +370,8 @@ export default function ScanScreen({ navigation }) {
       <Modal
         visible={categoryModalVisible}
         transparent
+        statusBarTranslucent
+        navigationBarTranslucent
         animationType="fade"
         onRequestClose={() => setCategoryModalVisible(false)}
       >
