@@ -11,6 +11,7 @@ import {
   Pressable,
 } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { API_URL } from "../config";
 import {
@@ -35,6 +36,7 @@ const CATEGORY_OPTIONS = [
 
 export default function RankingScreen({ navigation }) {
   const theme = useAppTheme();
+  const insets = useSafeAreaInsets();
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -297,7 +299,10 @@ export default function RankingScreen({ navigation }) {
             setRefreshing(true);
             fetchRanking(activeMetric, activeCategory);
           }}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={[
+            styles.listContent,
+            { paddingBottom: Math.max(88, insets.bottom + 84) },
+          ]}
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Text style={[styles.emptyTitle, { color: theme.text }]}>
@@ -313,7 +318,13 @@ export default function RankingScreen({ navigation }) {
 
       {/* Bottom CTA Button */}
       <TouchableOpacity
-        style={[styles.scanButton, { backgroundColor: theme.primary }]}
+        style={[
+          styles.scanButton,
+          {
+            backgroundColor: theme.primary,
+            bottom: Math.max(16, insets.bottom + 12),
+          },
+        ]}
         onPress={() => navigation.navigate("Scan")}
       >
         <Text style={styles.scanButtonText}>Scan Another Product</Text>
@@ -323,6 +334,8 @@ export default function RankingScreen({ navigation }) {
       <Modal
         visible={settingsVisible}
         transparent
+        statusBarTranslucent
+        navigationBarTranslucent
         animationType="fade"
         onRequestClose={() => setSettingsVisible(false)}
       >
