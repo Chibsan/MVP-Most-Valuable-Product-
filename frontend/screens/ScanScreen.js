@@ -8,9 +8,10 @@ import {
   ActivityIndicator,
   ScrollView,
   Platform,
+  Modal,
+  Pressable,
 } from "react-native";
 import { CameraView, Camera } from "expo-camera";
-import { Picker } from "@react-native-picker/picker";
 
 import { API_URL } from "../config";
 import { METRIC_ORDER, METRIC_SHORT_LABELS } from "../constants/metrics";
@@ -33,6 +34,7 @@ export default function ScanScreen({ navigation }) {
   const [scanned, setScanned] = useState(false);
   const [loading, setLoading] = useState(false);
   const [category, setCategory] = useState("auto");
+  const [categoryModalVisible, setCategoryModalVisible] = useState(false);
   const [scannedBarcode, setScannedBarcode] = useState(null);
   const [scannedProduct, setScannedProduct] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
@@ -296,28 +298,18 @@ export default function ScanScreen({ navigation }) {
             <Text style={[styles.label, { color: theme.textSecondary }]}>
               Category to assign:
             </Text>
-            <View
+            <TouchableOpacity
               style={[
-                styles.pickerContainer,
+                styles.pickerTrigger,
                 { borderColor: theme.border, backgroundColor: theme.surfaceElevated },
               ]}
+              onPress={() => setCategoryModalVisible(true)}
             >
-              <Picker
-                selectedValue={category}
-                onValueChange={(val) => setCategory(val)}
-                style={{ color: theme.text, backgroundColor: theme.surfaceElevated }}
-                dropdownIconColor={theme.textSecondary}
-              >
-                {CATEGORIES.map((c) => (
-                  <Picker.Item
-                    key={c.value}
-                    label={c.label}
-                    value={c.value}
-                    color={theme.text}
-                  />
-                ))}
-              </Picker>
-            </View>
+              <Text style={[styles.pickerTriggerText, { color: theme.text }]}>
+                {CATEGORIES.find((c) => c.value === category)?.label || category}
+              </Text>
+              <Text style={[styles.pickerChevron, { color: theme.textSecondary }]}>▾</Text>
+            </TouchableOpacity>
           </>
         )}
 
@@ -374,6 +366,73 @@ export default function ScanScreen({ navigation }) {
           <Text style={styles.buttonText}>View Category Rankings</Text>
         </TouchableOpacity>
       </ScrollView>
+
+      <Modal
+        visible={categoryModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCategoryModalVisible(false)}
+      >
+        <Pressable
+          style={[styles.modalBackdrop, { backgroundColor: theme.modalBackdrop }]}
+          onPress={() => setCategoryModalVisible(false)}
+        >
+          <Pressable
+            style={[styles.modalCard, { backgroundColor: theme.surface }]}
+            onPress={() => {}}
+          >
+            <Text style={[styles.modalTitle, { color: theme.text }]}>
+              Select Category
+            </Text>
+            <ScrollView style={styles.modalList}>
+              {CATEGORIES.map((c) => {
+                const isSelected = c.value === category;
+                return (
+                  <TouchableOpacity
+                    key={c.value}
+                    style={[
+                      styles.modalOption,
+                      {
+                        borderColor: theme.border,
+                        backgroundColor: theme.surfaceElevated,
+                      },
+                      isSelected && {
+                        borderColor: theme.primary,
+                        backgroundColor: theme.surfaceAccent,
+                      },
+                    ]}
+                    onPress={() => {
+                      setCategory(c.value);
+                      setCategoryModalVisible(false);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.modalOptionText,
+                        { color: theme.text },
+                        isSelected && { color: theme.primary, fontWeight: "700" },
+                      ]}
+                    >
+                      {c.label}
+                    </Text>
+                    <Text style={[styles.modalRadio, { color: theme.primary }]}>
+                      {isSelected ? "●" : "○"}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+            <TouchableOpacity
+              style={[styles.modalCloseBtn, { backgroundColor: theme.surfaceMuted }]}
+              onPress={() => setCategoryModalVisible(false)}
+            >
+              <Text style={[styles.modalCloseText, { color: theme.textSecondary }]}>
+                Close
+              </Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -432,13 +491,18 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   label: { fontSize: 13, fontWeight: "600", color: "#444", marginBottom: 4 },
-  pickerContainer: {
+  pickerTrigger: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
     borderWidth: 1,
-    borderColor: "#ddd",
     borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
     marginBottom: 10,
-    backgroundColor: "#fafafa",
   },
+  pickerTriggerText: { fontSize: 14, fontWeight: "500" },
+  pickerChevron: { fontSize: 14, marginLeft: 8 },
   statusBox: {
     flexDirection: "row",
     alignItems: "center",
@@ -548,4 +612,56 @@ const styles = StyleSheet.create({
   loadingText: { marginTop: 10, color: "#666" },
   errorText: { fontSize: 18, fontWeight: "bold", color: "#d32f2f" },
   subtitle: { fontSize: 14, color: "#666", marginTop: 6, textAlign: "center", marginBottom: 12 },
+  modalBackdrop: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 20,
+  },
+  modalCard: {
+    width: "100%",
+    maxWidth: 360,
+    maxHeight: "80%",
+    borderRadius: 14,
+    padding: 18,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: "bold",
+    marginBottom: 12,
+  },
+  modalList: {
+    marginBottom: 8,
+  },
+  modalOption: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 11,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    marginBottom: 8,
+  },
+  modalOptionText: {
+    fontSize: 15,
+    fontWeight: "500",
+  },
+  modalRadio: {
+    fontSize: 16,
+  },
+  modalCloseBtn: {
+    paddingVertical: 10,
+    alignItems: "center",
+    borderRadius: 8,
+  },
+  modalCloseText: {
+    fontSize: 14,
+    fontWeight: "600",
+  },
 });
