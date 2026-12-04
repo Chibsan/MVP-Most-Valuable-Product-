@@ -10,6 +10,8 @@ from sqlalchemy.exc import OperationalError
 from pydantic import BaseModel
 from typing import Any
 
+from services.skaupat import get_skaupat_catalog
+
 import models
 from database import engine, SessionLocal
 from services import openfoodfacts, ranking
@@ -273,6 +275,11 @@ def get_product(barcode: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Product not found in local database.")
     return _build_product_response(product, db)
 
+
+@app.get("/catalog/s-kaupat")
+async def read_skaupat_catalog(refresh: bool = False):
+    categories = await get_skaupat_catalog(force_refresh=refresh)
+    return {"categories": categories}
 
 def mount_static_web(application: FastAPI, web_dir: Path | None = None) -> bool:
     """Serve exported Expo Web assets on '/' when available (single-port mode)."""

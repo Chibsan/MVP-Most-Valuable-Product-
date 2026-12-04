@@ -1,6 +1,6 @@
-import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { useAppTheme } from '../constants/theme';
+import React from "react";
+import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
+import { useAppTheme } from "../constants/theme";
 
 export default function HomeScreen({ navigation }) {
   const theme = useAppTheme();
@@ -14,18 +14,40 @@ export default function HomeScreen({ navigation }) {
 
       <TouchableOpacity
         style={[styles.button, { backgroundColor: theme.primary }]}
-        onPress={() => navigation.navigate('Scan')}
+        onPress={() => navigation.navigate("Scan")}
       >
         <Text style={styles.buttonText}>Scan Products</Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        style={styles.shopListButton}
+        onPress={() => navigation.navigate("ShopList")}
+      >
+        <Text style={styles.shopListButtonText}>In Home Shop List</Text>
       </TouchableOpacity>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  logo: { fontSize: 48, fontWeight: 'bold', marginBottom: 10 },
+  container: { flex: 1, justifyContent: "center", alignItems: "center" },
+  logo: { fontSize: 48, fontWeight: "bold", marginBottom: 10 },
   subtitle: { fontSize: 16, marginBottom: 40 },
-  button: { padding: 15, borderRadius: 8, width: '80%', alignItems: 'center' },
-  buttonText: { color: 'white', fontSize: 18, fontWeight: '600' },
+  button: { padding: 15, borderRadius: 8, width: "80%", alignItems: "center" },
+  buttonText: { color: "white", fontSize: 18, fontWeight: "600" },
+
+  shopListButton: {
+    marginTop: 14,
+    width: "80%",
+    paddingVertical: 15,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: "#1E88E5",
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+  },
+  shopListButtonText: {
+    color: "#1E88E5",
+    fontSize: 16,
+    fontWeight: "600",
+  },
 });
