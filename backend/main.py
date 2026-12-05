@@ -1,20 +1,29 @@
-import os
-import time
+import hmac
 import logging
+import os
+import re
+import time
 from pathlib import Path
-from fastapi import FastAPI, Depends, HTTPException, Query
+from fastapi import BackgroundTasks, FastAPI, Depends, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import OperationalError
 from pydantic import BaseModel
 from typing import Any
 
-from services.skaupat import get_skaupat_catalog
-
 import models
-from database import engine, SessionLocal
-from services import openfoodfacts, ranking
+from database import engine, SessionLocal, ensure_schema_columns
+from services import catalog_sync, openfoodfacts, ranking
+from services.providers.base import (
+    CatalogNotFoundError,
+    CatalogRateLimitError,
+    PersistedQueryHashExpiredError,
+)
+from services.providers.skaupat import SKaupatProvider
+
+_BARCODE_RE = re.compile(r"^\d{8,14}$")
 
 logger = logging.getLogger("uvicorn")
 
@@ -24,6 +33,7 @@ def init_database(max_retries: int = 15, delay: float = 1.5):
     for attempt in range(1, max_retries + 1):
         try:
             models.Base.metadata.create_all(bind=engine)
+            ensure_schema_columns(engine)
             logger.info("Database connection and tables initialized successfully.")
             return
         except OperationalError:
@@ -91,6 +101,10 @@ class ProductResponse(BaseModel):
     category: str
     image_url: str | None
     score: float = 0.0
+    price_eur: float | None = None
+    price_per_100g: float | None = None
+    comparison_unit: str | None = None
+    source: str | None = None
     nutrition_facts: list[NutritionFactOut] = []
     metrics: dict[str, Any] = {}
     category_product_count: int = 0
@@ -120,12 +134,23 @@ class RankedItemOut(BaseModel):
     category: str
     image_url: str | None
     score: float = 0.0
+    price_eur: float | None = None
+    price_per_100g: float | None = None
+    comparison_unit: str | None = None
+    source: str | None = None
     rank: int | None
     display_position: int
     primary_metric: str
     primary_direction: str
     primary_value: float | None
     metrics: dict[str, Any]
+
+
+_skaupat_provider = SKaupatProvider()
+
+
+def get_skaupat_provider() -> SKaupatProvider:
+    return _skaupat_provider
 
 
 @app.get("/health")
@@ -136,6 +161,11 @@ def health_check():
 @app.post("/products", response_model=ProductResponse)
 def add_product(payload: ProductCreate, db: Session = Depends(get_db)):
     barcode = payload.barcode.strip()
+    if not _BARCODE_RE.match(barcode):
+        raise HTTPException(
+            status_code=400,
+            detail="Barcode must be an 8- to 14-digit EAN/UPC number.",
+        )
     requested_category = payload.category.strip().lower() if payload.category else "auto"
 
     # Return existing product only if it already has rich nutrition facts
@@ -165,6 +195,21 @@ def add_product(payload: ProductCreate, db: Session = Depends(get_db)):
             db.commit()
             db.refresh(existing)
         return _build_product_response(existing, db)
+
+    # Try S-Kaupat first for Finnish products (nutrition + EUR price), then fall back to Open Food Facts
+    if requested_category in ("auto", "", "general"):
+        try:
+            sk_detail = get_skaupat_provider().fetch_product_detail(barcode)
+            inferred_cat = openfoodfacts.infer_category(
+                product_name=sk_detail.name,
+                name_variants=[sk_detail.name, sk_detail.brand],
+            )
+            product = catalog_sync.upsert_catalog_product(
+                db, sk_detail, app_category=inferred_cat
+            )
+            return _build_product_response(product, db)
+        except (CatalogNotFoundError, CatalogRateLimitError, Exception):
+            pass
 
     # Query Open Food Facts for real product identity and nutrients
     name = None
@@ -245,8 +290,10 @@ def get_ranking(
         primary_direction=resolved_direction,
     )
 
+    product_by_id = {p.id: p for p in products}
     results = []
     for item in ranked:
+        src_prod = product_by_id.get(item.id)
         results.append(
             RankedItemOut(
                 id=item.id,
@@ -256,6 +303,10 @@ def get_ranking(
                 category=item.category,
                 image_url=item.image_url,
                 score=item.primary_value if item.primary_value is not None else 0.0,
+                price_eur=src_prod.price_eur if src_prod else None,
+                price_per_100g=src_prod.price_per_100g if src_prod else None,
+                comparison_unit=src_prod.comparison_unit if src_prod else None,
+                source=src_prod.source if src_prod else None,
                 rank=item.rank,
                 display_position=item.display_position,
                 primary_metric=item.primary_metric,
@@ -268,6 +319,101 @@ def get_ranking(
     return results
 
 
+@app.get("/catalog/categories")
+def list_catalog_categories(db: Session = Depends(get_db)):
+    states = {
+        s.app_category: s
+        for s in db.query(models.CatalogSyncState).all()
+    }
+    counts_by_category = dict(
+        db.query(models.Product.category, func.count(models.Product.id))
+        .group_by(models.Product.category)
+        .all()
+    )
+    now = catalog_sync._utcnow()
+    categories = []
+    for key, slug in catalog_sync.CATEGORY_SLUGS.items():
+        state = states.get(key)
+        is_stale = (
+            state is None
+            or state.last_synced_at is None
+            or (now - state.last_synced_at) >= catalog_sync.CATEGORY_TTL
+        )
+        categories.append(
+            {
+                "key": key,
+                "slug": slug,
+                "product_count": int(counts_by_category.get(key, 0)),
+                "total_remote_items": int(state.total_remote_items or 0) if state else 0,
+                "is_stale": is_stale,
+                "last_synced_at": state.last_synced_at.isoformat() if state and state.last_synced_at else None,
+                "cooldown_until": state.cooldown_until.isoformat() if state and state.cooldown_until else None,
+            }
+        )
+    return {"categories": categories}
+
+
+def _run_background_nutrition(app_category: str, limit: int) -> None:
+    db = SessionLocal()
+    try:
+        catalog_sync.sync_missing_nutrition(
+            db=db,
+            app_category=app_category,
+            provider=get_skaupat_provider(),
+            limit=limit,
+        )
+    finally:
+        db.close()
+
+
+@app.post("/catalog/sync")
+def trigger_catalog_sync(
+    background_tasks: BackgroundTasks,
+    category: str = Query(..., description="App category key (e.g. cheese, dairy, meat)"),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(24, ge=1, le=50),
+    force: bool = Query(False),
+    fetch_nutrition: bool = Query(True),
+    background_nutrition: bool = Query(False),
+    x_sync_token: str | None = Header(default=None, alias="X-Sync-Token"),
+    db: Session = Depends(get_db),
+):
+    expected_token = os.getenv("CATALOG_SYNC_TOKEN", "").strip()
+    if expected_token and not hmac.compare_digest(x_sync_token or "", expected_token):
+        raise HTTPException(status_code=401, detail="Invalid or missing X-Sync-Token.")
+
+    try:
+        res = catalog_sync.sync_category(
+            db=db,
+            app_category=category,
+            provider=get_skaupat_provider(),
+            offset=offset,
+            limit=limit,
+            force=force,
+            fetch_nutrition=False if background_nutrition else fetch_nutrition,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except PersistedQueryHashExpiredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+
+    if res.status == "cooldown":
+        raise HTTPException(status_code=429, detail=res.message)
+
+    if background_nutrition and fetch_nutrition:
+        background_tasks.add_task(_run_background_nutrition, category, limit)
+
+    return {
+        "app_category": res.app_category,
+        "category_slug": res.category_slug,
+        "status": res.status,
+        "synced_items": res.synced_items,
+        "nutrition_fetched": res.nutrition_fetched,
+        "total_remote_items": res.total_remote_items,
+        "message": res.message,
+    }
+
+
 @app.get("/products/{barcode}", response_model=ProductResponse)
 def get_product(barcode: str, db: Session = Depends(get_db)):
     product = db.query(models.Product).filter(models.Product.barcode == barcode.strip()).first()
@@ -275,11 +421,6 @@ def get_product(barcode: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Product not found in local database.")
     return _build_product_response(product, db)
 
-
-@app.get("/catalog/s-kaupat")
-async def read_skaupat_catalog(refresh: bool = False):
-    categories = await get_skaupat_catalog(force_refresh=refresh)
-    return {"categories": categories}
 
 def mount_static_web(application: FastAPI, web_dir: Path | None = None) -> bool:
     """Serve exported Expo Web assets on '/' when available (single-port mode)."""

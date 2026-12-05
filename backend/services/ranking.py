@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import Any
 
-SUPPORTED_METRICS = ("protein", "calories", "carbohydrates", "fat", "fibre")
+SUPPORTED_METRICS = ("protein", "calories", "carbohydrates", "fat", "fibre", "price")
 
 METRIC_UNITS = {
     "calories": "kcal/100g",
@@ -9,6 +9,7 @@ METRIC_UNITS = {
     "carbohydrates": "g/100g",
     "fat": "g/100g",
     "fibre": "g/100g",
+    "price": "EUR/100g",
 }
 
 DEFAULT_DIRECTIONS = {
@@ -17,6 +18,7 @@ DEFAULT_DIRECTIONS = {
     "carbohydrates": "least",
     "fat": "least",
     "fibre": "most",
+    "price": "least",
 }
 
 DEFAULT_CRITERIA = (
@@ -25,6 +27,7 @@ DEFAULT_CRITERIA = (
     ("carbohydrates", "least"),
     ("fat", "least"),
     ("fibre", "most"),
+    ("price", "least"),
 )
 
 
@@ -48,6 +51,26 @@ def _get_metric_dict(product: Any) -> dict[str, dict[str, Any]]:
     result = {}
     facts_by_metric = {f.metric: f for f in getattr(product, "nutrition_facts", [])}
     for metric in SUPPORTED_METRICS:
+        if metric == "price":
+            price_val = getattr(product, "price_per_100g", None)
+            if price_val is not None and price_val >= 0:
+                result["price"] = {
+                    "value": float(price_val),
+                    "unit": "€/100g",
+                    "quality_status": "reliable",
+                    "quality_note": None,
+                    "rank": None,
+                }
+            else:
+                result["price"] = {
+                    "value": None,
+                    "unit": "€/100g",
+                    "quality_status": "missing",
+                    "quality_note": "No price supplied.",
+                    "rank": None,
+                }
+            continue
+
         fact = facts_by_metric.get(metric)
         if fact and fact.quality_status == "reliable" and fact.value is not None:
             result[metric] = {
