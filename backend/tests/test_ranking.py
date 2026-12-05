@@ -19,6 +19,7 @@ class MockProduct:
     brand: str = "TestBrand"
     category: str = "cheese"
     image_url: str | None = None
+    price_per_100g: float | None = None
     nutrition_facts: list[MockFact] = None
 
     def __post_init__(self):
@@ -140,3 +141,17 @@ def test_get_product_nutrient_metrics_all_ranks():
     assert metrics["fat"]["rank"] == 2
     assert metrics["carbohydrates"]["rank"] is None
     assert metrics["fibre"]["rank"] is None
+
+
+def test_price_ranking_least_and_missing():
+    p_expensive = MockProduct(id=1, barcode="111", name="Expensive Cheese", price_per_100g=1.49)
+    p_cheap = MockProduct(id=2, barcode="222", name="Cheap Cheese", price_per_100g=0.69)
+    p_no_price = MockProduct(id=3, barcode="333", name="Unpriced Cheese", price_per_100g=None)
+
+    ranked = calculate_rankings([p_no_price, p_expensive, p_cheap], primary_metric="price", primary_direction="least")
+    assert ranked[0].name == "Cheap Cheese"
+    assert ranked[0].rank == 1
+    assert ranked[1].name == "Expensive Cheese"
+    assert ranked[1].rank == 2
+    assert ranked[2].name == "Unpriced Cheese"
+    assert ranked[2].rank is None
