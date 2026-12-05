@@ -4,6 +4,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from main import mount_static_web
 from services.openfoodfacts import OpenFoodFactsProduct, ParsedNutrient
+from services.providers.base import (
+    CatalogNotFoundError,
+    CatalogProductDetail,
+    CatalogProductSummary,
+    PersistedQueryHashExpiredError,
+)
 
 
 def test_health_check(client):
@@ -117,14 +123,19 @@ def test_auto_category_detection(client):
         detected_category="meat",
     )
 
-    with patch("services.openfoodfacts.lookup_barcode", return_value=mock_chicken):
-        # 1. Post with category="auto" -> should automatically assign "meat"
-        res = client.post("/products", json={"barcode": "6414891801020", "category": "auto"})
-        assert res.status_code == 200
-        data = res.json()
-        assert data["barcode"] == "6414891801020"
-        assert data["category"] == "meat"
-        assert data["name"] == "Kanan Fileesuikale 2.1%"
+    class NotFoundSKaupatProvider:
+        def fetch_product_detail(self, ean, store_id=None, app_category="general"):
+            raise CatalogNotFoundError("Not in S-Kaupat")
+
+    with patch("main.get_skaupat_provider", return_value=NotFoundSKaupatProvider()):
+        with patch("services.openfoodfacts.lookup_barcode", return_value=mock_chicken):
+            # 1. Post with category="auto" -> should automatically assign "meat"
+            res = client.post("/products", json={"barcode": "6414891801020", "category": "auto"})
+            assert res.status_code == 200
+            data = res.json()
+            assert data["barcode"] == "6414891801020"
+            assert data["category"] == "meat"
+            assert data["name"] == "Kanan Fileesuikale 2.1%"
 
     # 2. Ranking filtered by category "meat" should include it
     meat_rank = client.get("/products/ranking?category=meat&metric=protein")
@@ -162,3 +173,117 @@ def test_mount_static_web(tmp_path: Path):
     spa_res = web_client.get("/rankings")
     assert spa_res.status_code == 200
     assert "MVP4U Web" in spa_res.text
+
+
+def test_catalog_sync_and_categories_flow(client):
+    class MockSKaupatProvider:
+        source_name = "s-kaupat"
+        default_store_id = "513971200"
+
+        def fetch_category_products(self, slug, store_id=None, offset=0, limit=24, app_category="cheese"):
+            return 2, [
+                CatalogProductSummary(
+                    barcode="6408430039432",
+                    name="Valio Oltermanni 1 kg",
+                    brand="Valio",
+                    category=app_category,
+                    package_size_g=1000.0,
+                    price_eur=6.99,
+                    comparison_price_eur=6.99,
+                    comparison_unit="KGM",
+                    price_per_100g=0.699,
+                    source="s-kaupat",
+                )
+            ]
+
+        def fetch_product_detail(self, ean, store_id=None, app_category="cheese"):
+            return CatalogProductDetail(
+                barcode=ean,
+                name="Valio Oltermanni 1 kg",
+                brand="Valio",
+                category=app_category,
+                package_size_g=1000.0,
+                price_eur=6.99,
+                comparison_price_eur=6.99,
+                comparison_unit="KGM",
+                price_per_100g=0.699,
+                source="s-kaupat",
+                nutrients=[
+                    ParsedNutrient("protein", 24.0, "g", "reliable"),
+                    ParsedNutrient("calories", 350.0, "kcal", "reliable"),
+                ],
+            )
+
+    with patch("main.get_skaupat_provider", return_value=MockSKaupatProvider()):
+        sync_res = client.post("/catalog/sync?category=cheese&limit=5")
+        assert sync_res.status_code == 200
+        sync_data = sync_res.json()
+        assert sync_data["status"] == "synced"
+        assert sync_data["synced_items"] == 1
+        assert sync_data["nutrition_fetched"] == 1
+
+        # Second call within 24h should hit cache without calling provider
+        cached_res = client.post("/catalog/sync?category=cheese&limit=5")
+        assert cached_res.status_code == 200
+        assert cached_res.json()["status"] == "cached"
+
+    cats_res = client.get("/catalog/categories")
+    assert cats_res.status_code == 200
+    cats = {c["key"]: c for c in cats_res.json()["categories"]}
+    assert cats["cheese"]["product_count"] >= 1
+    assert cats["cheese"]["last_synced_at"] is not None
+
+    price_rank = client.get("/products/ranking?category=cheese&metric=price")
+    assert price_rank.status_code == 200
+    items = price_rank.json()
+    assert items[0]["price_eur"] == 6.99
+    assert items[0]["price_per_100g"] == 0.699
+    assert items[0]["metrics"]["price"]["rank"] == 1
+
+
+def test_post_product_skaupat_fallback_to_openfoodfacts(client):
+    class NotFoundSKaupatProvider:
+        def fetch_product_detail(self, ean, store_id=None, app_category="general"):
+            raise CatalogNotFoundError("Not in S-Kaupat")
+
+    mock_off = OpenFoodFactsProduct(
+        barcode="7340191140011",
+        name="Marie Kjeks",
+        brand="Coop",
+        image_url=None,
+        package_size_g=150.0,
+        nutrients=[ParsedNutrient("protein", 8.6, "g", "reliable")],
+        detected_category="bakery",
+    )
+
+    with patch("main.get_skaupat_provider", return_value=NotFoundSKaupatProvider()):
+        with patch("services.openfoodfacts.lookup_barcode", return_value=mock_off):
+            res = client.post("/products", json={"barcode": "7340191140011", "category": "auto"})
+            assert res.status_code == 200
+            data = res.json()
+            assert data["name"] == "Marie Kjeks"
+            assert data["category"] == "bakery"
+
+
+def test_reject_non_ean_barcode_like_qr_url(client):
+    res = client.post("/products", json={"barcode": "exp://100.115.247.108:8081", "category": "auto"})
+    assert res.status_code == 400
+
+
+def test_catalog_sync_token_and_expired_hash_handling(client, monkeypatch):
+    monkeypatch.setenv("CATALOG_SYNC_TOKEN", "secret-demo-token")
+    unauth = client.post("/catalog/sync?category=cheese&limit=5")
+    assert unauth.status_code == 401
+
+    class ExpiredHashProvider:
+        default_store_id = "513971200"
+
+        def fetch_category_products(self, **kwargs):
+            raise PersistedQueryHashExpiredError("Hash rotated")
+
+    with patch("main.get_skaupat_provider", return_value=ExpiredHashProvider()):
+        expired = client.post(
+            "/catalog/sync?category=cheese&limit=5&force=true",
+            headers={"X-Sync-Token": "secret-demo-token"},
+        )
+        assert expired.status_code == 503
