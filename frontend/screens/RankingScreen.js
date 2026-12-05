@@ -7,8 +7,6 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   ScrollView,
-  Modal,
-  Pressable,
 } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -22,17 +20,10 @@ import {
   getSavedDefaultMetricKey,
   saveDefaultMetricKey,
 } from "../constants/metrics";
+import { RANKING_CATEGORY_OPTIONS } from "../constants/categories";
 import { useAppTheme } from "../constants/theme";
-
-const CATEGORY_OPTIONS = [
-  { label: "All Items", value: "all" },
-  { label: "Meat", value: "meat" },
-  { label: "Cheese", value: "cheese" },
-  { label: "Dairy", value: "dairy" },
-  { label: "Bakery", value: "bakery" },
-  { label: "Snacks", value: "snacks" },
-  { label: "Drinks", value: "drinks" },
-];
+import ProductThumbnail from "../components/ProductThumbnail";
+import DefaultMetricModal, { DefaultMetricHeaderButton } from "../components/DefaultMetricModal";
 
 export default function RankingScreen({ navigation }) {
   const theme = useAppTheme();
@@ -44,36 +35,46 @@ export default function RankingScreen({ navigation }) {
   const [defaultMetricKey, setDefaultMetricKey] = useState(() => getSavedDefaultMetricKey());
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [activeCategory, setActiveCategory] = useState("all");
+  const [categoryCounts, setCategoryCounts] = useState({});
   const isFocused = useIsFocused();
 
   useLayoutEffect(() => {
     navigation.setOptions({
       headerRight: () => (
-        <TouchableOpacity
+        <DefaultMetricHeaderButton
           onPress={() => setSettingsVisible(true)}
-          style={[
-            styles.headerSettingsBtn,
-            {
-              backgroundColor: theme.surfaceElevated,
-              borderColor: theme.border,
-            },
-          ]}
-          accessibilityLabel="Default ranking settings"
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        >
-          <Text style={[styles.headerSettingsIcon, { color: theme.text }]}>
-            {"\u2699\uFE0E"} Default
-          </Text>
-        </TouchableOpacity>
+          theme={theme}
+        />
       ),
     });
   }, [navigation, theme]);
 
   useEffect(() => {
     if (isFocused) {
+      setDefaultMetricKey(getSavedDefaultMetricKey());
       fetchRanking(activeMetric, activeCategory);
+      fetchCategoryCounts();
     }
   }, [isFocused, activeMetric, activeCategory]);
+
+  const fetchCategoryCounts = async () => {
+    try {
+      const response = await fetch(`${API_URL}/catalog/categories`);
+      if (response.ok) {
+        const data = await response.json();
+        const counts = {};
+        let total = 0;
+        for (const cat of data.categories || []) {
+          counts[cat.key] = cat.product_count || 0;
+          total += cat.product_count || 0;
+        }
+        counts.all = total;
+        setCategoryCounts(counts);
+      }
+    } catch {
+      // Non-blocking: category counts are an enhancement
+    }
+  };
 
   const fetchRanking = async (metricOption = activeMetric, categoryFilter = activeCategory) => {
     setLoading(true);
@@ -134,6 +135,10 @@ export default function RankingScreen({ navigation }) {
             </Text>
           </View>
 
+          <View style={styles.thumbWrapper}>
+            <ProductThumbnail uri={item.image_url} theme={theme} size={48} />
+          </View>
+
           <View style={styles.headerInfo}>
             <Text style={[styles.productName, { color: theme.text }]} numberOfLines={2}>
               {item.name || `Product ${item.barcode}`}
@@ -147,13 +152,28 @@ export default function RankingScreen({ navigation }) {
 
           <View style={styles.primaryValueContainer}>
             <Text style={[styles.primaryValue, { color: theme.text }]}>
-              {primaryVal !== null ? `${primaryVal}` : "N/A"}
+              {primaryVal !== null
+                ? item.primary_metric === "price"
+                  ? `€${Number(primaryVal).toFixed(2)}`
+                  : `${primaryVal}`
+                : "N/A"}
             </Text>
             <Text style={[styles.primaryUnit, { color: theme.textMuted }]}>
               {primaryUnit}
             </Text>
           </View>
         </View>
+
+        {item.price_eur !== null && item.price_eur !== undefined && (
+          <View style={styles.priceMetaRow}>
+            <Text style={[styles.priceMetaText, { color: theme.textSecondary }]}>
+              Package: €{Number(item.price_eur).toFixed(2)}
+              {item.price_per_100g !== null && item.price_per_100g !== undefined
+                ? ` • €${Number(item.price_per_100g).toFixed(2)} / 100g`
+                : ""}
+            </Text>
+          </View>
+        )}
 
         {item.metrics && (
           <View style={[styles.metricsRow, { borderColor: theme.border }]}>
@@ -185,7 +205,11 @@ export default function RankingScreen({ navigation }) {
                     </Text>
                   </View>
                   <Text style={[styles.miniVal, { color: theme.text }]}>
-                    {mData.value !== null && mData.value !== undefined ? `${mData.value}` : "-"}
+                    {mData.value !== null && mData.value !== undefined
+                      ? mKey === "price"
+                        ? `€${Number(mData.value).toFixed(2)}`
+                        : `${mData.value}`
+                      : "-"}
                   </Text>
                 </View>
               );
@@ -256,7 +280,7 @@ export default function RankingScreen({ navigation }) {
         ]}
       >
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          {CATEGORY_OPTIONS.map((cat) => {
+          {RANKING_CATEGORY_OPTIONS.map((cat) => {
             const isActive = cat.value === activeCategory;
             return (
               <TouchableOpacity
@@ -278,7 +302,9 @@ export default function RankingScreen({ navigation }) {
                     isActive && styles.activeCategoryChipText,
                   ]}
                 >
-                  {cat.label}
+                  {categoryCounts[cat.value] !== undefined
+                    ? `${cat.label} (${categoryCounts[cat.value]})`
+                    : cat.label}
                 </Text>
               </TouchableOpacity>
             );
@@ -331,74 +357,13 @@ export default function RankingScreen({ navigation }) {
       </TouchableOpacity>
 
       {/* Default Ranking Mode Settings Modal */}
-      <Modal
+      <DefaultMetricModal
         visible={settingsVisible}
-        transparent
-        statusBarTranslucent
-        navigationBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setSettingsVisible(false)}
-      >
-        <Pressable
-          style={[styles.modalBackdrop, { backgroundColor: theme.modalBackdrop }]}
-          onPress={() => setSettingsVisible(false)}
-        >
-          <Pressable
-            style={[styles.modalCard, { backgroundColor: theme.surface }]}
-            onPress={() => {}}
-          >
-            <Text style={[styles.modalTitle, { color: theme.text }]}>
-              Default Ranking Mode
-            </Text>
-            <Text style={[styles.modalSubtitle, { color: theme.textSecondary }]}>
-              Choose which nutrient is selected by default when opening Product Ranking.
-            </Text>
-
-            {METRIC_OPTIONS.map((opt) => {
-              const isSelected = opt.metric === defaultMetricKey;
-              return (
-                <TouchableOpacity
-                  key={opt.metric}
-                  style={[
-                    styles.modalOption,
-                    {
-                      borderColor: theme.border,
-                      backgroundColor: theme.surfaceElevated,
-                    },
-                    isSelected && {
-                      borderColor: theme.primary,
-                      backgroundColor: theme.surfaceAccent,
-                    },
-                  ]}
-                  onPress={() => handleSelectDefaultMetric(opt)}
-                >
-                  <Text
-                    style={[
-                      styles.modalOptionText,
-                      { color: theme.text },
-                      isSelected && { color: theme.primary, fontWeight: "700" },
-                    ]}
-                  >
-                    {opt.label}
-                  </Text>
-                  <Text style={[styles.modalRadio, { color: theme.primary }]}>
-                    {isSelected ? "●" : "○"}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-
-            <TouchableOpacity
-              style={[styles.modalCloseBtn, { backgroundColor: theme.surfaceMuted }]}
-              onPress={() => setSettingsVisible(false)}
-            >
-              <Text style={[styles.modalCloseText, { color: theme.textSecondary }]}>
-                Close
-              </Text>
-            </TouchableOpacity>
-          </Pressable>
-        </Pressable>
-      </Modal>
+        defaultMetricKey={defaultMetricKey}
+        onSelect={handleSelectDefaultMetric}
+        onClose={() => setSettingsVisible(false)}
+        theme={theme}
+      />
     </View>
   );
 }
@@ -493,6 +458,9 @@ const styles = StyleSheet.create({
     fontWeight: "bold",
     color: "#4A90E2",
   },
+  thumbWrapper: {
+    marginRight: 10,
+  },
   headerInfo: { flex: 1 },
   productName: {
     fontSize: 15,
@@ -519,14 +487,23 @@ const styles = StyleSheet.create({
   },
   metricsRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     marginTop: 10,
     paddingTop: 10,
     borderTopWidth: 1,
     borderColor: "#f0f2f5",
-    gap: 8,
+    gap: 6,
+  },
+  priceMetaRow: {
+    marginTop: 6,
+  },
+  priceMetaText: {
+    fontSize: 12,
+    fontWeight: "600",
   },
   miniMetric: {
-    flex: 1,
+    flexGrow: 1,
+    minWidth: 58,
     backgroundColor: "#f8f9fa",
     paddingVertical: 5,
     paddingHorizontal: 4,
@@ -618,86 +595,5 @@ const styles = StyleSheet.create({
     color: "#ffffff",
     fontSize: 16,
     fontWeight: "bold",
-  },
-  headerSettingsBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  headerSettingsIcon: {
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.45)",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 20,
-  },
-  modalCard: {
-    width: "100%",
-    maxWidth: 360,
-    backgroundColor: "#ffffff",
-    borderRadius: 14,
-    padding: 18,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    elevation: 6,
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: "bold",
-    color: "#1c1e21",
-    marginBottom: 4,
-  },
-  modalSubtitle: {
-    fontSize: 13,
-    color: "#606770",
-    marginBottom: 14,
-  },
-  modalOption: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingVertical: 11,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "#e4e6eb",
-    marginBottom: 8,
-    backgroundColor: "#fafbfc",
-  },
-  modalOptionSelected: {
-    borderColor: "#4A90E2",
-    backgroundColor: "#eef6ff",
-  },
-  modalOptionText: {
-    fontSize: 15,
-    fontWeight: "500",
-    color: "#333",
-  },
-  modalOptionTextSelected: {
-    color: "#4A90E2",
-    fontWeight: "700",
-  },
-  modalRadio: {
-    fontSize: 16,
-    color: "#4A90E2",
-  },
-  modalCloseBtn: {
-    marginTop: 6,
-    paddingVertical: 10,
-    alignItems: "center",
-    borderRadius: 8,
-    backgroundColor: "#f0f2f5",
-  },
-  modalCloseText: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#4b4f56",
   },
 });
