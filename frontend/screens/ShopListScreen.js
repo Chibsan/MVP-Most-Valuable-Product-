@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback, useLayoutEffect } from "react";
+import React, { useState, useMemo, useEffect, useCallback, useLayoutEffect, useRef } from "react";
 import {
   View,
   Text,
@@ -86,10 +86,13 @@ export default function ShopListScreen({ navigation }) {
     FOOD_CATEGORIES[0].value
   );
   const [categoryCounts, setCategoryCounts] = useState({});
+  const [categoryTotals, setCategoryTotals] = useState({});
   const [products, setProducts] = useState([]);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [catalogError, setCatalogError] = useState(null);
+  const nutritionRefreshTimer = useRef(null);
 
   // Map of productKey -> { key, product, categoryName, checked }
   const [shopList, setShopList] = useState({});
@@ -116,21 +119,88 @@ export default function ShopListScreen({ navigation }) {
     }
   }, [isFocused]);
 
-  const fetchCategoryCounts = useCallback(async () => {
+  const fetchCategoryMeta = useCallback(async () => {
     try {
       const response = await fetch(`${API_URL}/catalog/categories`);
       if (!response.ok) return null;
       const data = await response.json();
       const counts = {};
+      const totals = {};
+      const stale = {};
       for (const cat of data.categories || []) {
         counts[cat.key] = cat.product_count || 0;
+        totals[cat.key] = cat.total_remote_items || 0;
+        stale[cat.key] = Boolean(cat.is_stale);
       }
       setCategoryCounts(counts);
-      return counts;
+      setCategoryTotals(totals);
+      return { counts, totals, stale };
     } catch {
       return null;
     }
   }, []);
+
+  const fetchCategoryRanking = useCallback(
+    async (categoryKey) => {
+      const url = `${API_URL}/products/ranking?category=${encodeURIComponent(
+        categoryKey
+      )}&metric=${encodeURIComponent(rankMetric)}&direction=${encodeURIComponent(
+        rankOrder
+      )}`;
+      const response = await fetch(url);
+      if (!response.ok) {
+        throw new Error(`Server returned ${response.status}`);
+      }
+      const data = await response.json();
+      const list = Array.isArray(data) ? data : [];
+      setProducts(list);
+      return list;
+    },
+    [rankMetric, rankOrder]
+  );
+
+  const scheduleNutritionRefresh = useCallback(
+    (categoryKey, list) => {
+      if (nutritionRefreshTimer.current) {
+        clearTimeout(nutritionRefreshTimer.current);
+        nutritionRefreshTimer.current = null;
+      }
+      const hasMissingNutrition = list.some(
+        (p) => getReliableMetricValue(p, "calories") === null
+      );
+      if (hasMissingNutrition) {
+        nutritionRefreshTimer.current = setTimeout(() => {
+          fetchCategoryRanking(categoryKey).catch(() => {});
+        }, 4000);
+      }
+    },
+    [fetchCategoryRanking]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (nutritionRefreshTimer.current) {
+        clearTimeout(nutritionRefreshTimer.current);
+      }
+    };
+  }, []);
+
+  const triggerSync = useCallback(
+    async (categoryKey, { offset = 0, force = false } = {}) => {
+      const params = new URLSearchParams({
+        category: categoryKey,
+        offset: String(offset),
+        limit: "24",
+        background_nutrition: "true",
+      });
+      if (force) params.set("force", "true");
+      await fetch(`${API_URL}/catalog/sync?${params.toString()}`, {
+        method: "POST",
+      });
+      await fetchCategoryMeta();
+    },
+    [fetchCategoryMeta]
+  );
 
   const loadCategoryProducts = useCallback(
     async (categoryKey, { forceSync = false, isRefresh = false } = {}) => {
@@ -142,34 +212,28 @@ export default function ShopListScreen({ navigation }) {
       setCatalogError(null);
 
       try {
-        const counts = await fetchCategoryCounts();
-        const currentCount = counts ? counts[categoryKey] ?? 0 : 0;
+        const meta = await fetchCategoryMeta();
+        const currentCount = meta?.counts?.[categoryKey] ?? 0;
+        const isStale = meta?.stale?.[categoryKey] ?? false;
 
         if (forceSync || currentCount === 0) {
           try {
-            await fetch(
-              `${API_URL}/catalog/sync?category=${encodeURIComponent(
-                categoryKey
-              )}&limit=24${forceSync ? "&force=true" : ""}`,
-              { method: "POST" }
-            );
-            await fetchCategoryCounts();
+            await triggerSync(categoryKey, { offset: 0, force: forceSync });
           } catch {
             // Non-fatal: still attempt to read any cached DB rows
           }
+          const list = await fetchCategoryRanking(categoryKey);
+          scheduleNutritionRefresh(categoryKey, list);
+        } else {
+          // Serve cached DB rows immediately, then revalidate in background if stale
+          const list = await fetchCategoryRanking(categoryKey);
+          if (isStale) {
+            triggerSync(categoryKey, { offset: 0, force: false })
+              .then(() => fetchCategoryRanking(categoryKey))
+              .then((refreshed) => scheduleNutritionRefresh(categoryKey, refreshed))
+              .catch(() => {});
+          }
         }
-
-        const url = `${API_URL}/products/ranking?category=${encodeURIComponent(
-          categoryKey
-        )}&metric=${encodeURIComponent(rankMetric)}&direction=${encodeURIComponent(
-          rankOrder
-        )}`;
-        const response = await fetch(url);
-        if (!response.ok) {
-          throw new Error(`Server returned ${response.status}`);
-        }
-        const data = await response.json();
-        setProducts(Array.isArray(data) ? data : []);
       } catch (err) {
         setCatalogError(`Could not load catalog: ${err.message}`);
       } finally {
@@ -177,8 +241,25 @@ export default function ShopListScreen({ navigation }) {
         setRefreshing(false);
       }
     },
-    [fetchCategoryCounts, rankMetric, rankOrder]
+    [fetchCategoryMeta, fetchCategoryRanking, scheduleNutritionRefresh, triggerSync]
   );
+
+  const handleLoadMore = async () => {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    try {
+      await triggerSync(selectedCategoryId, {
+        offset: products.length,
+        force: false,
+      });
+      const list = await fetchCategoryRanking(selectedCategoryId);
+      scheduleNutritionRefresh(selectedCategoryId, list);
+    } catch {
+      // Non-fatal: keep existing products visible
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     if (isFocused && viewMode === "browse") {
@@ -693,6 +774,32 @@ export default function ShopListScreen({ navigation }) {
                   isRefresh: true,
                 })
               }
+              ListFooterComponent={
+                (categoryTotals[selectedCategoryId] || 0) > products.length ? (
+                  <TouchableOpacity
+                    style={[
+                      styles.loadMoreBtn,
+                      {
+                        backgroundColor: theme.surface,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                    onPress={handleLoadMore}
+                    disabled={loadingMore}
+                  >
+                    {loadingMore ? (
+                      <ActivityIndicator size="small" color={theme.primary} />
+                    ) : (
+                      <Text
+                        style={[styles.loadMoreText, { color: theme.primary }]}
+                      >
+                        Load more ({products.length} of{" "}
+                        {categoryTotals[selectedCategoryId]})
+                      </Text>
+                    )}
+                  </TouchableOpacity>
+                ) : null
+              }
               ListEmptyComponent={
                 <View style={styles.emptyState}>
                   <Text style={[styles.emptyTitle, { color: theme.text }]}>
@@ -1132,6 +1239,19 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   primaryButtonText: { color: "#FFFFFF", fontWeight: "700", fontSize: 15 },
+  loadMoreBtn: {
+    marginTop: 4,
+    marginBottom: 12,
+    paddingVertical: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  loadMoreText: {
+    fontSize: 14,
+    fontWeight: "700",
+  },
   summaryFooter: {
     flexDirection: "row",
     justifyContent: "space-between",
