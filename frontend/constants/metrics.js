@@ -4,6 +4,7 @@ export const METRIC_OPTIONS = [
   { label: "Least Carbs", shortLabel: "Carb", metric: "carbohydrates", direction: "least" },
   { label: "Least Fat", shortLabel: "Fat", metric: "fat", direction: "least" },
   { label: "Most Fibre", shortLabel: "Fibr", metric: "fibre", direction: "most" },
+  { label: "Least Price", shortLabel: "€/100g", metric: "price", direction: "least" },
 ];
 
 export const METRIC_ORDER = METRIC_OPTIONS.map((opt) => opt.metric);
@@ -12,7 +13,7 @@ export const METRIC_SHORT_LABELS = Object.fromEntries(
   METRIC_OPTIONS.map((opt) => [opt.metric, opt.shortLabel])
 );
 
-export const DEFAULT_METRIC_KEY = "protein";
+export const DEFAULT_METRIC_KEY = "calories";
 const STORAGE_KEY = "mvp4u.default_ranking_metric";
 let inMemoryDefaultMetric = DEFAULT_METRIC_KEY;
 
