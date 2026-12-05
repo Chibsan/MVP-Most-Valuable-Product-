@@ -14,19 +14,10 @@ import {
 import { CameraView, Camera } from "expo-camera";
 
 import { API_URL } from "../config";
+import { SCAN_CATEGORY_OPTIONS } from "../constants/categories";
 import { METRIC_ORDER, METRIC_SHORT_LABELS } from "../constants/metrics";
 import { useAppTheme } from "../constants/theme";
-
-const CATEGORIES = [
-  { label: "✨ Auto-detect Category", value: "auto" },
-  { label: "Meat & Poultry", value: "meat" },
-  { label: "Cheese", value: "cheese" },
-  { label: "Dairy & Milk", value: "dairy" },
-  { label: "Bakery & Bread", value: "bakery" },
-  { label: "Snacks & Treats", value: "snacks" },
-  { label: "Drinks & Beverages", value: "drinks" },
-  { label: "General Grocery", value: "general" },
-];
+import ProductThumbnail from "../components/ProductThumbnail";
 
 export default function ScanScreen({ navigation }) {
   const theme = useAppTheme();
@@ -166,7 +157,7 @@ export default function ScanScreen({ navigation }) {
           style={styles.camera}
           facing="back"
           barcodeScannerSettings={{
-            barcodeTypes: ["qr", "ean13", "ean8", "upc_a", "upc_e", "code128", "code39"],
+            barcodeTypes: ["ean13", "ean8", "upc_a", "upc_e", "code128", "code39"],
           }}
           onBarcodeScanned={scanned ? undefined : handleBarCodeScanned}
         />
@@ -211,20 +202,25 @@ export default function ScanScreen({ navigation }) {
               { backgroundColor: theme.surfaceAccent, borderLeftColor: theme.primary },
             ]}
           >
-            <Text style={[styles.productTitle, { color: theme.text }]}>
-              {scannedProduct.name || `Barcode ${scannedProduct.barcode}`}
-            </Text>
-            {scannedProduct.brand && (
-              <Text style={[styles.productBrand, { color: theme.textSecondary }]}>
-                Brand: {scannedProduct.brand}
-              </Text>
-            )}
-            <Text style={[styles.productCategory, { color: theme.textMuted }]}>
-              Category: {scannedProduct.category.toUpperCase()} {category === "auto" ? "✨ (auto-detected)" : ""}
-              {scannedProduct.category_product_count > 0
-                ? ` • Ranked among ${scannedProduct.category_product_count} item${scannedProduct.category_product_count === 1 ? "" : "s"}`
-                : ""}
-            </Text>
+            <View style={styles.productHeaderRow}>
+              <ProductThumbnail uri={scannedProduct.image_url} theme={theme} size={56} />
+              <View style={styles.productHeaderText}>
+                <Text style={[styles.productTitle, { color: theme.text }]}>
+                  {scannedProduct.name || `Barcode ${scannedProduct.barcode}`}
+                </Text>
+                {scannedProduct.brand && (
+                  <Text style={[styles.productBrand, { color: theme.textSecondary }]}>
+                    Brand: {scannedProduct.brand}
+                  </Text>
+                )}
+                <Text style={[styles.productCategory, { color: theme.textMuted }]}>
+                  Category: {scannedProduct.category.toUpperCase()} {category === "auto" ? "✨ (auto-detected)" : ""}
+                  {scannedProduct.category_product_count > 0
+                    ? ` • Ranked among ${scannedProduct.category_product_count} item${scannedProduct.category_product_count === 1 ? "" : "s"}`
+                    : ""}
+                </Text>
+              </View>
+            </View>
 
             {scannedProduct.metrics && Object.keys(scannedProduct.metrics).length > 0 ? (
               <View style={styles.nutrientRow}>
@@ -306,7 +302,7 @@ export default function ScanScreen({ navigation }) {
               onPress={() => setCategoryModalVisible(true)}
             >
               <Text style={[styles.pickerTriggerText, { color: theme.text }]}>
-                {CATEGORIES.find((c) => c.value === category)?.label || category}
+                {SCAN_CATEGORY_OPTIONS.find((c) => c.value === category)?.label || category}
               </Text>
               <Text style={[styles.pickerChevron, { color: theme.textSecondary }]}>▾</Text>
             </TouchableOpacity>
@@ -387,7 +383,7 @@ export default function ScanScreen({ navigation }) {
               Select Category
             </Text>
             <ScrollView style={styles.modalList}>
-              {CATEGORIES.map((c) => {
+              {SCAN_CATEGORY_OPTIONS.map((c) => {
                 const isSelected = c.value === category;
                 return (
                   <TouchableOpacity
@@ -529,6 +525,14 @@ const styles = StyleSheet.create({
     borderLeftWidth: 4,
     borderLeftColor: "#4A90E2",
     marginBottom: 12,
+  },
+  productHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  productHeaderText: {
+    flex: 1,
   },
   productTitle: { fontSize: 16, fontWeight: "bold", color: "#1a1a1a" },
   productBrand: { fontSize: 13, color: "#555", marginTop: 2 },
