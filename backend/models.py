@@ -14,6 +14,15 @@ class Product(Base):
     package_size_g = Column(Float, nullable=True)
     image_url = Column(String, nullable=True)
     score = Column(Float, default=0.0)
+    source = Column(String, default="openfoodfacts")
+    source_url = Column(String, nullable=True)
+    store_id = Column(String, nullable=True)
+    price_eur = Column(Float, nullable=True)
+    comparison_price_eur = Column(Float, nullable=True)
+    comparison_unit = Column(String, nullable=True)
+    price_per_100g = Column(Float, nullable=True)
+    price_observed_at = Column(DateTime, nullable=True)
+    nutrition_synced_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, server_default=func.now())
 
     nutrition_facts = relationship(
@@ -36,3 +45,16 @@ class NutritionFact(Base):
     quality_note = Column(String, nullable=True)
 
     product = relationship("Product", back_populates="nutrition_facts")
+
+
+class CatalogSyncState(Base):
+    __tablename__ = "catalog_sync_state"
+
+    category_slug = Column(String, primary_key=True)
+    app_category = Column(String, index=True, nullable=False)
+    store_id = Column(String, nullable=False)
+    last_synced_at = Column(DateTime, nullable=True)
+    total_remote_items = Column(Integer, default=0)
+    synced_items = Column(Integer, default=0)
+    cooldown_until = Column(DateTime, nullable=True)
+    last_error = Column(String, nullable=True)
