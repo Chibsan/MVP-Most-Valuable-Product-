@@ -19,10 +19,15 @@ export default function HomeScreen({ navigation }) {
         <Text style={styles.buttonText}>Scan Products</Text>
       </TouchableOpacity>
       <TouchableOpacity
-        style={styles.shopListButton}
+        style={[
+          styles.shopListButton,
+          { borderColor: theme.primary, backgroundColor: theme.surface },
+        ]}
         onPress={() => navigation.navigate("ShopList")}
       >
-        <Text style={styles.shopListButtonText}>In Home Shop List</Text>
+        <Text style={[styles.shopListButtonText, { color: theme.primary }]}>
+          In Home Shop List
+        </Text>
       </TouchableOpacity>
     </View>
   );
