@@ -287,3 +287,66 @@ def test_catalog_sync_token_and_expired_hash_handling(client, monkeypatch):
             headers={"X-Sync-Token": "secret-demo-token"},
         )
         assert expired.status_code == 503
+
+
+def test_catalog_sync_pagination_and_background_nutrition(client):
+    class PagedProvider:
+        source_name = "s-kaupat"
+        default_store_id = "513971200"
+
+        def fetch_category_products(self, slug, store_id=None, offset=0, limit=24, app_category="dairy"):
+            if offset == 0:
+                return 2, [
+                    CatalogProductSummary(
+                        barcode="6408430000011",
+                        name="Valio Maito 1 L",
+                        brand="Valio",
+                        category=app_category,
+                        price_eur=1.29,
+                        price_per_100g=0.129,
+                        source="s-kaupat",
+                    )
+                ]
+            return 2, [
+                CatalogProductSummary(
+                    barcode="6408430000028",
+                    name="Valio Jogurtti 1 kg",
+                    brand="Valio",
+                    category=app_category,
+                    price_eur=2.49,
+                    price_per_100g=0.249,
+                    source="s-kaupat",
+                )
+            ]
+
+        def fetch_product_detail(self, ean, store_id=None, app_category="dairy"):
+            return CatalogProductDetail(
+                barcode=ean,
+                name="Valio Jogurtti 1 kg" if ean.endswith("28") else "Valio Maito 1 L",
+                brand="Valio",
+                category=app_category,
+                price_eur=1.29,
+                price_per_100g=0.129,
+                source="s-kaupat",
+                nutrients=[ParsedNutrient("protein", 3.5, "g", "reliable")],
+            )
+
+    provider = PagedProvider()
+    with patch("main.get_skaupat_provider", return_value=provider), patch("main._run_background_nutrition"):
+        first_page = client.post("/catalog/sync?category=dairy&offset=0&limit=1&background_nutrition=true")
+        assert first_page.status_code == 200
+        assert first_page.json()["synced_items"] == 1
+        assert first_page.json()["nutrition_fetched"] == 0
+
+        # Offset > 0 should bypass the offset=0 24h cache
+        second_page = client.post("/catalog/sync?category=dairy&offset=1&limit=1&background_nutrition=true")
+        assert second_page.status_code == 200
+        assert second_page.json()["status"] == "synced"
+        assert second_page.json()["synced_items"] == 1
+
+    cats_res = client.get("/catalog/categories")
+    assert cats_res.status_code == 200
+    dairy_cat = {c["key"]: c for c in cats_res.json()["categories"]}["dairy"]
+    assert dairy_cat["product_count"] == 2
+    assert dairy_cat["total_remote_items"] == 2
+    assert dairy_cat["is_stale"] is False

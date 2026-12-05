@@ -128,6 +128,7 @@ def sync_category(
     db: Session,
     app_category: str,
     provider: CatalogProvider | None = None,
+    offset: int = 0,
     limit: int = 24,
     force: bool = False,
     fetch_nutrition: bool = True,
@@ -161,7 +162,8 @@ def sync_category(
             )
 
         if (
-            not force
+            offset == 0
+            and not force
             and state
             and state.last_synced_at
             and (now - state.last_synced_at) < CATEGORY_TTL
@@ -189,7 +191,7 @@ def sync_category(
             total, summaries = active_provider.fetch_category_products(
                 slug=slug,
                 store_id=store_id,
-                offset=0,
+                offset=offset,
                 limit=limit,
                 app_category=cat_key,
             )
@@ -243,7 +245,7 @@ def sync_category(
             upsert_catalog_product(db, item_to_save, app_category=cat_key)
             synced_count += 1
 
-        if synced_count > 0 or total == 0:
+        if (offset == 0 or state.last_synced_at is None) and (synced_count > 0 or total == 0):
             state.last_synced_at = _utcnow()
         state.total_remote_items = total
         state.synced_items = synced_count
@@ -260,6 +262,67 @@ def sync_category(
             total_remote_items=total,
             message=f"Synced {synced_count} items ({nutrition_count} nutrition lookups).",
         )
+
+
+def sync_missing_nutrition(
+    db: Session,
+    app_category: str,
+    provider: CatalogProvider | None = None,
+    limit: int = 24,
+    store_id: str | None = None,
+) -> int:
+    """Backfill nutrition details for cached products missing fresh nutrition facts."""
+    cat_key = app_category.strip().lower()
+    if cat_key not in CATEGORY_SLUGS:
+        return 0
+
+    slug = CATEGORY_SLUGS[cat_key]
+    active_provider = provider or SKaupatProvider()
+    lock = _get_slug_lock(slug)
+
+    with lock:
+        now = _utcnow()
+        state = (
+            db.query(models.CatalogSyncState)
+            .filter(models.CatalogSyncState.category_slug == slug)
+            .first()
+        )
+        if state and state.cooldown_until and state.cooldown_until > now:
+            return 0
+
+        cutoff = now - NUTRITION_TTL
+        candidates = (
+            db.query(models.Product)
+            .filter(
+                models.Product.category == cat_key,
+                (models.Product.nutrition_synced_at.is_(None))
+                | (models.Product.nutrition_synced_at < cutoff),
+            )
+            .order_by(models.Product.id.asc())
+            .limit(limit)
+            .all()
+        )
+
+        fetched = 0
+        for prod in candidates:
+            try:
+                detail = active_provider.fetch_product_detail(
+                    prod.barcode,
+                    store_id=store_id,
+                    app_category=cat_key,
+                )
+                upsert_catalog_product(db, detail, app_category=cat_key)
+                fetched += 1
+            except CatalogRateLimitError as exc:
+                if state is not None:
+                    state.cooldown_until = _utcnow() + COOLDOWN_DURATION
+                    state.last_error = str(exc)
+                    db.commit()
+                break
+            except Exception:
+                continue
+
+        return fetched
 
 
 def main() -> None:

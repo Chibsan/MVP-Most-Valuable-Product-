@@ -4,7 +4,7 @@ import os
 import re
 import time
 from pathlib import Path
-from fastapi import FastAPI, Depends, Header, HTTPException, Query
+from fastapi import BackgroundTasks, FastAPI, Depends, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from sqlalchemy import func
@@ -330,14 +330,22 @@ def list_catalog_categories(db: Session = Depends(get_db)):
         .group_by(models.Product.category)
         .all()
     )
+    now = catalog_sync._utcnow()
     categories = []
     for key, slug in catalog_sync.CATEGORY_SLUGS.items():
         state = states.get(key)
+        is_stale = (
+            state is None
+            or state.last_synced_at is None
+            or (now - state.last_synced_at) >= catalog_sync.CATEGORY_TTL
+        )
         categories.append(
             {
                 "key": key,
                 "slug": slug,
                 "product_count": int(counts_by_category.get(key, 0)),
+                "total_remote_items": int(state.total_remote_items or 0) if state else 0,
+                "is_stale": is_stale,
                 "last_synced_at": state.last_synced_at.isoformat() if state and state.last_synced_at else None,
                 "cooldown_until": state.cooldown_until.isoformat() if state and state.cooldown_until else None,
             }
@@ -345,12 +353,28 @@ def list_catalog_categories(db: Session = Depends(get_db)):
     return {"categories": categories}
 
 
+def _run_background_nutrition(app_category: str, limit: int) -> None:
+    db = SessionLocal()
+    try:
+        catalog_sync.sync_missing_nutrition(
+            db=db,
+            app_category=app_category,
+            provider=get_skaupat_provider(),
+            limit=limit,
+        )
+    finally:
+        db.close()
+
+
 @app.post("/catalog/sync")
 def trigger_catalog_sync(
+    background_tasks: BackgroundTasks,
     category: str = Query(..., description="App category key (e.g. cheese, dairy, meat)"),
+    offset: int = Query(0, ge=0),
     limit: int = Query(24, ge=1, le=50),
     force: bool = Query(False),
     fetch_nutrition: bool = Query(True),
+    background_nutrition: bool = Query(False),
     x_sync_token: str | None = Header(default=None, alias="X-Sync-Token"),
     db: Session = Depends(get_db),
 ):
@@ -363,9 +387,10 @@ def trigger_catalog_sync(
             db=db,
             app_category=category,
             provider=get_skaupat_provider(),
+            offset=offset,
             limit=limit,
             force=force,
-            fetch_nutrition=fetch_nutrition,
+            fetch_nutrition=False if background_nutrition else fetch_nutrition,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -374,6 +399,9 @@ def trigger_catalog_sync(
 
     if res.status == "cooldown":
         raise HTTPException(status_code=429, detail=res.message)
+
+    if background_nutrition and fetch_nutrition:
+        background_tasks.add_task(_run_background_nutrition, category, limit)
 
     return {
         "app_category": res.app_category,
