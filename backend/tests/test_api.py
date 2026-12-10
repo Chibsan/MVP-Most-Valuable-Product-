@@ -350,3 +350,68 @@ def test_catalog_sync_pagination_and_background_nutrition(client):
     assert dairy_cat["product_count"] == 2
     assert dairy_cat["total_remote_items"] == 2
     assert dairy_cat["is_stale"] is False
+
+
+def test_per_metric_directions_query_and_post_payload(client):
+    p_high = OpenFoodFactsProduct(
+        barcode="6400000000011",
+        name="High Cal High Prot",
+        brand="BrandA",
+        image_url=None,
+        package_size_g=200.0,
+        nutrients=[
+            ParsedNutrient("protein", 30.0, "g", "reliable"),
+            ParsedNutrient("calories", 400.0, "kcal", "reliable"),
+        ],
+        detected_category="cheese",
+    )
+    p_low = OpenFoodFactsProduct(
+        barcode="6400000000028",
+        name="Low Cal Low Prot",
+        brand="BrandB",
+        image_url=None,
+        package_size_g=200.0,
+        nutrients=[
+            ParsedNutrient("protein", 12.0, "g", "reliable"),
+            ParsedNutrient("calories", 180.0, "kcal", "reliable"),
+        ],
+        detected_category="cheese",
+    )
+
+    class NotFoundSKaupatProvider:
+        def fetch_product_detail(self, ean, store_id=None, app_category="general"):
+            raise CatalogNotFoundError("Not in S-Kaupat")
+
+    with patch("main.get_skaupat_provider", return_value=NotFoundSKaupatProvider()):
+        with patch("services.openfoodfacts.lookup_barcode", side_effect=[p_high, p_low]):
+            client.post("/products", json={"barcode": "6400000000011", "category": "cheese"})
+            post_res = client.post(
+                "/products",
+                json={
+                    "barcode": "6400000000028",
+                    "category": "cheese",
+                    "directions": {"protein": "least", "calories": "most"},
+                },
+            )
+            assert post_res.status_code == 200
+            posted = post_res.json()
+            assert posted["metrics"]["protein"]["rank"] == 1
+            assert posted["metrics"]["calories"]["rank"] == 2
+
+    # Query ranking with directions overriding both primary and secondary metrics
+    rank_res = client.get(
+        "/products/ranking?category=cheese&metric=calories&directions=calories:most,protein:least"
+    )
+    assert rank_res.status_code == 200
+    items = rank_res.json()
+    assert items[0]["barcode"] == "6400000000011"
+    assert items[0]["primary_direction"] == "most"
+    assert items[0]["rank"] == 1
+    assert items[0]["metrics"]["protein"]["rank"] == 2
+
+    # Single product detail respects ?directions=...
+    detail_res = client.get("/products/6400000000028?directions=calories:most,protein:least")
+    assert detail_res.status_code == 200
+    detail = detail_res.json()
+    assert detail["metrics"]["protein"]["rank"] == 1
+    assert detail["metrics"]["calories"]["rank"] == 2
