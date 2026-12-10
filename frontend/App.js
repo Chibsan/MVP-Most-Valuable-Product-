@@ -12,6 +12,7 @@ import ScanScreen from "./screens/ScanScreen";
 import RankingScreen from "./screens/RankingScreen";
 import ShopListScreen from "./screens/ShopListScreen";
 import { ThemeProvider, useAppTheme } from "./constants/theme";
+import { RankingPreferencesProvider } from "./constants/metrics";
 
 const Stack = createNativeStackNavigator();
 
@@ -70,7 +71,9 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <ThemeProvider>
-        <AppNavigator />
+        <RankingPreferencesProvider>
+          <AppNavigator />
+        </RankingPreferencesProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );
