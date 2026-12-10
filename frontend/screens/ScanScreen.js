@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 import {
   View,
   Text,
@@ -15,12 +15,22 @@ import { CameraView, Camera } from "expo-camera";
 
 import { API_URL } from "../config";
 import { SCAN_CATEGORY_OPTIONS } from "../constants/categories";
-import { METRIC_ORDER, METRIC_SHORT_LABELS } from "../constants/metrics";
+import {
+  METRIC_ORDER,
+  METRIC_SHORT_LABELS,
+  serializeDirectionsParam,
+  useRankingPreferences,
+} from "../constants/metrics";
 import { useAppTheme } from "../constants/theme";
 import ProductThumbnail from "../components/ProductThumbnail";
+import DefaultMetricModal, {
+  DefaultMetricHeaderButton,
+} from "../components/DefaultMetricModal";
 
 export default function ScanScreen({ navigation }) {
   const theme = useAppTheme();
+  const { defaultMetricKey, metricDirections } = useRankingPreferences();
+  const [settingsVisible, setSettingsVisible] = useState(false);
   const [hasPermission, setHasPermission] = useState(null);
   const [scanned, setScanned] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -33,6 +43,18 @@ export default function ScanScreen({ navigation }) {
   const [showManualInput, setShowManualInput] = useState(Platform.OS === "web");
 
   const isScanningRef = useRef(false);
+  const lastDirectionsKeyRef = useRef(serializeDirectionsParam(metricDirections));
+
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerRight: () => (
+        <DefaultMetricHeaderButton
+          onPress={() => setSettingsVisible(true)}
+          theme={theme}
+        />
+      ),
+    });
+  }, [navigation, theme]);
 
   useEffect(() => {
     const getCameraPermissions = async () => {
@@ -41,6 +63,30 @@ export default function ScanScreen({ navigation }) {
     };
     getCameraPermissions();
   }, []);
+
+  useEffect(() => {
+    const currentKey = serializeDirectionsParam(metricDirections);
+    if (!scannedProduct?.barcode || currentKey === lastDirectionsKeyRef.current) {
+      return;
+    }
+    lastDirectionsKeyRef.current = currentKey;
+    let cancelled = false;
+    fetch(
+      `${API_URL}/products/${encodeURIComponent(
+        scannedProduct.barcode
+      )}?directions=${encodeURIComponent(currentKey)}`
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((updated) => {
+        if (!cancelled && updated) {
+          setScannedProduct(updated);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [metricDirections, scannedProduct?.barcode]);
 
   const processBarcode = async (barcodeToFetch) => {
     const cleanBarcode = barcodeToFetch.trim();
@@ -56,12 +102,14 @@ export default function ScanScreen({ navigation }) {
     console.log(`[ScanScreen] Contacting backend at ${API_URL}/products for barcode: ${cleanBarcode}`);
 
     try {
+      lastDirectionsKeyRef.current = serializeDirectionsParam(metricDirections);
       const response = await fetch(`${API_URL}/products`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           barcode: cleanBarcode,
           category: category,
+          directions: metricDirections,
         }),
       });
 
@@ -228,12 +276,17 @@ export default function ScanScreen({ navigation }) {
                   const mData = scannedProduct.metrics[mKey];
                   if (!mData) return null;
                   const rankText = mData.rank != null ? `#${mData.rank}` : "N/R";
+                  const isDefaultMetric = mKey === defaultMetricKey;
                   return (
                     <View
                       key={mKey}
                       style={[
                         styles.nutrientPill,
                         { backgroundColor: theme.surface, borderColor: theme.borderAccent },
+                        isDefaultMetric && {
+                          borderColor: theme.primary,
+                          borderWidth: 1.5,
+                        },
                       ]}
                     >
                       <View style={styles.pillTopRow}>
@@ -431,6 +484,11 @@ export default function ScanScreen({ navigation }) {
           </Pressable>
         </Pressable>
       </Modal>
+      <DefaultMetricModal
+        visible={settingsVisible}
+        onClose={() => setSettingsVisible(false)}
+        theme={theme}
+      />
     </View>
   );
 }

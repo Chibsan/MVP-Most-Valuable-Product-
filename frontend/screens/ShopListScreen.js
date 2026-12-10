@@ -14,72 +14,27 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { API_URL } from "../config";
 import { FOOD_CATEGORIES } from "../constants/categories";
 import {
-  METRIC_OPTIONS,
-  METRIC_ORDER,
-  METRIC_SHORT_LABELS,
-  getDefaultMetricOption,
-  getSavedDefaultMetricKey,
-  saveDefaultMetricKey,
+  serializeDirectionsParam,
+  useRankingPreferences,
 } from "../constants/metrics";
 import { useAppTheme } from "../constants/theme";
-import ProductThumbnail from "../components/ProductThumbnail";
 import DefaultMetricModal, {
   DefaultMetricHeaderButton,
 } from "../components/DefaultMetricModal";
-
-const DEFAULT_DIRECTIONS = Object.fromEntries(
-  METRIC_OPTIONS.map((opt) => [opt.metric, opt.direction])
-);
-
-const METRIC_META_BY_KEY = Object.fromEntries(
-  METRIC_OPTIONS.map((opt) => [opt.metric, opt])
-);
-
-function getReliableMetricValue(product, metricKey) {
-  const m = product?.metrics?.[metricKey];
-  if (!m || m.quality_status !== "reliable" || m.value === null || m.value === undefined) {
-    return null;
-  }
-  const num = Number(m.value);
-  return Number.isFinite(num) ? num : null;
-}
-
-function formatMetricValue(metricKey, val) {
-  if (val === null || val === undefined) return "-";
-  if (metricKey === "price") return `€${Number(val).toFixed(2)}`;
-  return `${val}`;
-}
-
-function computeDenseRanksForItems(listItems, metricKey, direction) {
-  const validValues = [];
-  for (const item of listItems) {
-    const val = getReliableMetricValue(item.product, metricKey);
-    if (val !== null) validValues.push(val);
-  }
-  if (validValues.length === 0) return {};
-
-  const distinct = Array.from(new Set(validValues)).sort((a, b) =>
-    direction === "most" ? b - a : a - b
-  );
-  const valToRank = new Map(distinct.map((v, idx) => [v, idx + 1]));
-
-  const ranks = {};
-  for (const item of listItems) {
-    const val = getReliableMetricValue(item.product, metricKey);
-    ranks[item.key] = val !== null ? valToRank.get(val) ?? null : null;
-  }
-  return ranks;
-}
+import RankedProductCard from "../components/RankedProductCard";
+import {
+  computeAllMetricRanks,
+  getReliableMetricValue,
+  sortItemsByMetric,
+} from "../utils/ranking";
 
 export default function ShopListScreen({ navigation }) {
   const theme = useAppTheme();
   const insets = useSafeAreaInsets();
   const isFocused = useIsFocused();
 
-  const initialMetric = useMemo(() => getDefaultMetricOption(), []);
-  const [defaultMetricKey, setDefaultMetricKey] = useState(() =>
-    getSavedDefaultMetricKey()
-  );
+  const { defaultMetricKey, metricDirections, metricOptions } =
+    useRankingPreferences();
   const [settingsVisible, setSettingsVisible] = useState(false);
 
   const [selectedCategoryId, setSelectedCategoryId] = useState(
@@ -98,9 +53,12 @@ export default function ShopListScreen({ navigation }) {
   const [shopList, setShopList] = useState({});
   const [viewMode, setViewMode] = useState("browse"); // "browse" | "summary"
 
-  // Ranking controls (initialized from shared saved default metric)
-  const [rankMetric, setRankMetric] = useState(initialMetric.metric);
-  const [rankOrder, setRankOrder] = useState(initialMetric.direction);
+  // Shared active ranking metric across both tabs (initialized from saved default)
+  const [rankMetric, setRankMetric] = useState(() => defaultMetricKey);
+  const rankMetricRef = useRef(rankMetric);
+  const metricDirectionsRef = useRef(metricDirections);
+  rankMetricRef.current = rankMetric;
+  metricDirectionsRef.current = metricDirections;
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -112,12 +70,6 @@ export default function ShopListScreen({ navigation }) {
       ),
     });
   }, [navigation, theme]);
-
-  useEffect(() => {
-    if (isFocused) {
-      setDefaultMetricKey(getSavedDefaultMetricKey());
-    }
-  }, [isFocused]);
 
   const fetchCategoryMeta = useCallback(async () => {
     try {
@@ -140,24 +92,25 @@ export default function ShopListScreen({ navigation }) {
     }
   }, []);
 
-  const fetchCategoryRanking = useCallback(
-    async (categoryKey) => {
-      const url = `${API_URL}/products/ranking?category=${encodeURIComponent(
-        categoryKey
-      )}&metric=${encodeURIComponent(rankMetric)}&direction=${encodeURIComponent(
-        rankOrder
-      )}`;
-      const response = await fetch(url);
-      if (!response.ok) {
-        throw new Error(`Server returned ${response.status}`);
-      }
-      const data = await response.json();
-      const list = Array.isArray(data) ? data : [];
-      setProducts(list);
-      return list;
-    },
-    [rankMetric, rankOrder]
-  );
+  const fetchCategoryRanking = useCallback(async (categoryKey) => {
+    const activeKey = rankMetricRef.current;
+    const dirs = metricDirectionsRef.current;
+    const activeDir = dirs[activeKey] || "least";
+    const dirParam = encodeURIComponent(serializeDirectionsParam(dirs));
+    const url = `${API_URL}/products/ranking?category=${encodeURIComponent(
+      categoryKey
+    )}&metric=${encodeURIComponent(activeKey)}&direction=${encodeURIComponent(
+      activeDir
+    )}&directions=${dirParam}`;
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`Server returned ${response.status}`);
+    }
+    const data = await response.json();
+    const list = Array.isArray(data) ? data : [];
+    setProducts(list);
+    return list;
+  }, []);
 
   const scheduleNutritionRefresh = useCallback(
     (categoryKey, list) => {
@@ -274,17 +227,8 @@ export default function ShopListScreen({ navigation }) {
     );
   }, [selectedCategoryId]);
 
-  const handleSelectDefaultMetric = (opt) => {
-    saveDefaultMetricKey(opt.metric);
-    setDefaultMetricKey(opt.metric);
-    setRankMetric(opt.metric);
-    setRankOrder(opt.direction);
-    setSettingsVisible(false);
-  };
-
   const handleMetricChipPress = (opt) => {
     setRankMetric(opt.metric);
-    setRankOrder(opt.direction);
   };
 
   const toggleProductSelection = (product, categoryName) => {
@@ -323,36 +267,32 @@ export default function ShopListScreen({ navigation }) {
 
   const listItems = useMemo(() => Object.values(shopList), [shopList]);
 
-  // Dense ranks across all 6 metrics for items in the shop list
-  const ranksByMetric = useMemo(() => {
-    const result = {};
-    for (const mKey of METRIC_ORDER) {
-      const dir =
-        mKey === rankMetric ? rankOrder : DEFAULT_DIRECTIONS[mKey] || "least";
-      result[mKey] = computeDenseRanksForItems(listItems, mKey, dir);
-    }
-    return result;
-  }, [listItems, rankMetric, rankOrder]);
-
-  const rankedListItems = useMemo(() => {
-    return [...listItems].sort((a, b) => {
-      const valA = getReliableMetricValue(a.product, rankMetric);
-      const valB = getReliableMetricValue(b.product, rankMetric);
-      if (valA === null && valB === null) {
-        return (a.product.name || "").localeCompare(b.product.name || "");
-      }
-      if (valA === null) return 1;
-      if (valB === null) return -1;
-      if (valA !== valB) {
-        return rankOrder === "most" ? valB - valA : valA - valB;
-      }
-      return (a.product.name || "").localeCompare(b.product.name || "");
-    });
-  }, [listItems, rankMetric, rankOrder]);
-
   const activeMetricMeta = useMemo(
-    () => METRIC_META_BY_KEY[rankMetric] || METRIC_OPTIONS[0],
-    [rankMetric]
+    () =>
+      metricOptions.find((opt) => opt.metric === rankMetric) || metricOptions[0],
+    [metricOptions, rankMetric]
+  );
+
+  // Instant client-side dense ranks and ordering for "Select Products"
+  const browseRanksByMetric = useMemo(
+    () => computeAllMetricRanks(products, metricDirections),
+    [products, metricDirections]
+  );
+
+  const rankedBrowseProducts = useMemo(
+    () => sortItemsByMetric(products, rankMetric, metricDirections),
+    [products, rankMetric, metricDirections]
+  );
+
+  // Instant client-side dense ranks and ordering for "View List"
+  const summaryRanksByMetric = useMemo(
+    () => computeAllMetricRanks(listItems, metricDirections),
+    [listItems, metricDirections]
+  );
+
+  const rankedListItems = useMemo(
+    () => sortItemsByMetric(listItems, rankMetric, metricDirections),
+    [listItems, rankMetric, metricDirections]
   );
 
   const totalCount = listItems.length;
@@ -366,271 +306,119 @@ export default function ShopListScreen({ navigation }) {
     [listItems]
   );
 
-  const renderNutritionLine = (product) => {
-    const m = product?.metrics;
-    if (!m) return null;
-    const cal = getReliableMetricValue(product, "calories");
-    const prot = getReliableMetricValue(product, "protein");
-    const carb = getReliableMetricValue(product, "carbohydrates");
-    const fat = getReliableMetricValue(product, "fat");
-    const fibre = getReliableMetricValue(product, "fibre");
-    if (
-      cal === null &&
-      prot === null &&
-      carb === null &&
-      fat === null &&
-      fibre === null
-    ) {
-      return null;
-    }
-    return (
-      <Text style={[styles.nutritionMeta, { color: theme.textSecondary }]}>
-        100g: {cal ?? "-"} kcal • P: {prot ?? "-"}g • C: {carb ?? "-"}g • F:{" "}
-        {fat ?? "-"}g • Fibre: {fibre ?? "-"}g
+  const renderRankByBar = () => (
+    <View
+      style={[
+        styles.rankControlPanel,
+        {
+          backgroundColor: theme.surface,
+          borderBottomColor: theme.border,
+        },
+      ]}
+    >
+      <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>
+        Rank By
       </Text>
-    );
-  };
-
-  const renderPriceLine = (product) => {
-    const hasPkg =
-      product.price_eur !== null && product.price_eur !== undefined;
-    const hasPer100 =
-      product.price_per_100g !== null && product.price_per_100g !== undefined;
-    if (!hasPkg && !hasPer100) return null;
-
-    return (
-      <Text style={[styles.productMeta, { color: theme.textSecondary }]}>
-        {hasPkg ? `€${Number(product.price_eur).toFixed(2)}` : ""}
-        {hasPkg && hasPer100 ? " • " : ""}
-        {hasPer100 ? `€${Number(product.price_per_100g).toFixed(2)} / 100g` : ""}
-      </Text>
-    );
-  };
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.metricScroll}
+      >
+        {metricOptions.map((opt) => {
+          const isActive = opt.metric === rankMetric;
+          return (
+            <TouchableOpacity
+              key={opt.metric}
+              style={[
+                styles.metricChip,
+                {
+                  backgroundColor: theme.surfaceMuted,
+                  borderColor: theme.border,
+                },
+                isActive && {
+                  backgroundColor: theme.primarySoft,
+                  borderColor: theme.primary,
+                },
+              ]}
+              onPress={() => handleMetricChipPress(opt)}
+            >
+              <Text
+                style={[
+                  styles.metricChipText,
+                  { color: theme.textSecondary },
+                  isActive && {
+                    color: theme.primary,
+                    fontWeight: "700",
+                  },
+                ]}
+              >
+                {opt.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
 
   const renderBrowseItem = ({ item }) => {
     const itemKey = item.barcode || String(item.id);
     const isSelected = Boolean(shopList[itemKey]);
 
     return (
-      <TouchableOpacity
-        activeOpacity={0.7}
-        style={[
-          styles.productCard,
-          {
-            backgroundColor: theme.surface,
-            borderColor: theme.border,
-          },
-          isSelected && {
-            backgroundColor: theme.surfaceMuted,
-            borderColor: theme.borderStrong,
-            opacity: 0.65,
-          },
-        ]}
+      <RankedProductCard
+        product={item}
+        itemKey={itemKey}
+        activeMetricMeta={activeMetricMeta}
+        ranksByMetric={browseRanksByMetric}
+        theme={theme}
+        showBrand
+        isAdded={isSelected}
         onPress={() => toggleProductSelection(item, activeCategoryLabel)}
-      >
-        <View style={styles.thumbWrapper}>
-          <ProductThumbnail uri={item.image_url} theme={theme} size={48} />
-        </View>
-
-        <View style={styles.productInfo}>
-          <Text
-            style={[
-              styles.productName,
-              { color: theme.text },
-              isSelected && { color: theme.textSecondary },
-            ]}
-            numberOfLines={2}
-          >
-            {item.name || `Product ${item.barcode}`}
-          </Text>
-          {item.brand ? (
-            <Text style={[styles.productBrand, { color: theme.textMuted }]}>
-              {item.brand}
-            </Text>
-          ) : null}
-          {renderPriceLine(item)}
-          {renderNutritionLine(item)}
-        </View>
-
-        {isSelected && (
-          <View
-            style={[styles.selectedBadge, { backgroundColor: theme.primarySoft }]}
-          >
-            <Text style={[styles.selectedBadgeText, { color: theme.primary }]}>
-              ✓ Added
-            </Text>
-          </View>
-        )}
-      </TouchableOpacity>
-    );
-  };
-
-  const renderRankedSummaryItem = ({ item }) => {
-    const primaryRank = ranksByMetric[rankMetric]?.[item.key] ?? null;
-    const isRanked = primaryRank !== null;
-    const isTopRank = primaryRank === 1;
-    const metricValue = getReliableMetricValue(item.product, rankMetric);
-    const metricUnit =
-      item.product.metrics?.[rankMetric]?.unit ||
-      (rankMetric === "price" ? "€/100g" : "");
-
-    return (
-      <TouchableOpacity
-        activeOpacity={0.75}
-        style={[
-          styles.summaryCard,
-          {
-            backgroundColor: theme.surface,
-            borderColor: theme.border,
-          },
-          isTopRank && {
-            borderColor: theme.primary,
-            borderWidth: 1.5,
-            backgroundColor: theme.surfaceAccent,
-          },
-          item.checked && {
-            backgroundColor: theme.surfaceMuted,
-            opacity: 0.55,
-          },
-        ]}
-        onPress={() => toggleChecked(item.key)}
-      >
-        <View style={styles.summaryTopRow}>
-          <View
-            style={[
-              styles.rankBadge,
-              {
-                backgroundColor: isTopRank
-                  ? theme.primary
-                  : isRanked
-                  ? theme.primarySoft
-                  : theme.surfaceMuted,
-              },
-            ]}
-          >
-            <Text
+        rightAccessory={
+          isSelected ? (
+            <View
               style={[
-                styles.rankBadgeText,
-                {
-                  color: isTopRank
-                    ? "#ffffff"
-                    : isRanked
-                    ? theme.primary
-                    : theme.textMuted,
-                },
+                styles.selectedBadge,
+                { backgroundColor: theme.primarySoft },
               ]}
             >
-              {isRanked ? `#${primaryRank}` : "N/R"}
-            </Text>
-          </View>
-
-          <View style={styles.thumbWrapper}>
-            <ProductThumbnail
-              uri={item.product.image_url}
-              theme={theme}
-              size={46}
-            />
-          </View>
-
-          <View style={styles.productInfo}>
-            <View style={styles.badgeRow}>
-              <Text style={[styles.categoryBadge, { color: theme.textMuted }]}>
-                {item.categoryName}
+              <Text style={[styles.selectedBadgeText, { color: theme.primary }]}>
+                ✓ Added
               </Text>
-              <View
-                style={[styles.metricPill, { backgroundColor: theme.primarySoft }]}
-              >
-                <Text style={[styles.metricPillText, { color: theme.primary }]}>
-                  {activeMetricMeta.shortLabel}:{" "}
-                  {metricValue !== null
-                    ? `${formatMetricValue(rankMetric, metricValue)}${
-                        metricUnit && rankMetric !== "price"
-                          ? ` ${metricUnit}`
-                          : ""
-                      }`
-                    : "N/A"}
-                </Text>
-              </View>
             </View>
-
-            <Text
-              style={[
-                styles.productName,
-                { color: theme.text },
-                item.checked && {
-                  textDecorationLine: "line-through",
-                  color: theme.textMuted,
-                },
-              ]}
-              numberOfLines={2}
-            >
-              {item.checked ? "✓ " : ""}
-              {item.product.name || `Product ${item.product.barcode}`}
-            </Text>
-            {renderPriceLine(item.product)}
-          </View>
-
-          <TouchableOpacity
-            style={[styles.removeBtn, { backgroundColor: theme.surfaceMuted }]}
-            onPress={() =>
-              toggleProductSelection(item.product, item.categoryName)
-            }
-          >
-            <Text
-              style={[styles.removeBtnText, { color: theme.textSecondary }]}
-            >
-              Remove
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* All-nutrient dense ranks row */}
-        {item.product.metrics && (
-          <View style={[styles.metricsRow, { borderColor: theme.border }]}>
-            {METRIC_ORDER.map((mKey) => {
-              if (mKey === rankMetric) return null;
-              const mRank = ranksByMetric[mKey]?.[item.key] ?? null;
-              const mVal = getReliableMetricValue(item.product, mKey);
-              const hasRank = mRank !== null;
-              return (
-                <View
-                  key={mKey}
-                  style={[
-                    styles.miniMetric,
-                    { backgroundColor: theme.surfaceElevated },
-                  ]}
-                >
-                  <View style={styles.miniTopRow}>
-                    <Text
-                      style={[styles.miniLabel, { color: theme.textMuted }]}
-                    >
-                      {METRIC_SHORT_LABELS[mKey] || mKey.slice(0, 4)}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.miniRank,
-                        {
-                          color: hasRank ? theme.primary : theme.textMuted,
-                          backgroundColor: hasRank
-                            ? theme.primarySoft
-                            : theme.surfaceMuted,
-                        },
-                      ]}
-                    >
-                      {hasRank ? `#${mRank}` : "N/R"}
-                    </Text>
-                  </View>
-                  <Text style={[styles.miniVal, { color: theme.text }]}>
-                    {formatMetricValue(mKey, mVal)}
-                  </Text>
-                </View>
-              );
-            })}
-          </View>
-        )}
-      </TouchableOpacity>
+          ) : null
+        }
+      />
     );
   };
+
+  const renderRankedSummaryItem = ({ item }) => (
+    <RankedProductCard
+      product={item.product}
+      itemKey={item.key}
+      activeMetricMeta={activeMetricMeta}
+      ranksByMetric={summaryRanksByMetric}
+      theme={theme}
+      categoryLabel={item.categoryName}
+      isChecked={item.checked}
+      onPress={() => toggleChecked(item.key)}
+      rightAccessory={
+        <TouchableOpacity
+          style={[styles.removeBtn, { backgroundColor: theme.surfaceMuted }]}
+          onPress={() =>
+            toggleProductSelection(item.product, item.categoryName)
+          }
+        >
+          <Text
+            style={[styles.removeBtnText, { color: theme.textSecondary }]}
+          >
+            Remove
+          </Text>
+        </TouchableOpacity>
+      }
+    />
+  );
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
@@ -734,7 +522,10 @@ export default function ShopListScreen({ navigation }) {
             </ScrollView>
           </View>
 
-          {/* Loading, Error/Retry, or Products under Selected Category */}
+          {/* Ranking Selector synced across Select Products and View List */}
+          {renderRankByBar()}
+
+          {/* Loading, Error/Retry, or Ranked Products under Selected Category */}
           {loadingCatalog && !refreshing ? (
             <ActivityIndicator
               size="large"
@@ -760,7 +551,7 @@ export default function ShopListScreen({ navigation }) {
             </View>
           ) : (
             <FlatList
-              data={products}
+              data={rankedBrowseProducts}
               keyExtractor={(item) => item.barcode || String(item.id)}
               contentContainerStyle={[
                 styles.productList,
@@ -856,109 +647,8 @@ export default function ShopListScreen({ navigation }) {
             </View>
           ) : (
             <>
-              {/* Ranking Filter Header: Nutrient Selector + Most/Least Toggle */}
-              <View
-                style={[
-                  styles.rankControlPanel,
-                  {
-                    backgroundColor: theme.surface,
-                    borderBottomColor: theme.border,
-                  },
-                ]}
-              >
-                <View style={styles.rankHeaderRow}>
-                  <Text style={[styles.rankHeaderTitle, { color: theme.text }]}>
-                    Rank By
-                  </Text>
-
-                  <View
-                    style={[
-                      styles.orderToggleGroup,
-                      { backgroundColor: theme.surfaceMuted },
-                    ]}
-                  >
-                    <TouchableOpacity
-                      style={[
-                        styles.orderToggleBtn,
-                        rankOrder === "most" && {
-                          backgroundColor: theme.primary,
-                        },
-                      ]}
-                      onPress={() => setRankOrder("most")}
-                    >
-                      <Text
-                        style={[
-                          styles.orderToggleText,
-                          { color: theme.textSecondary },
-                          rankOrder === "most" && { color: "#ffffff" },
-                        ]}
-                      >
-                        Most
-                      </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={[
-                        styles.orderToggleBtn,
-                        rankOrder === "least" && {
-                          backgroundColor: theme.primary,
-                        },
-                      ]}
-                      onPress={() => setRankOrder("least")}
-                    >
-                      <Text
-                        style={[
-                          styles.orderToggleText,
-                          { color: theme.textSecondary },
-                          rankOrder === "least" && { color: "#ffffff" },
-                        ]}
-                      >
-                        Least
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.metricScroll}
-                >
-                  {METRIC_OPTIONS.map((opt) => {
-                    const isActive = opt.metric === rankMetric;
-                    return (
-                      <TouchableOpacity
-                        key={opt.metric}
-                        style={[
-                          styles.metricChip,
-                          {
-                            backgroundColor: theme.surfaceMuted,
-                            borderColor: theme.border,
-                          },
-                          isActive && {
-                            backgroundColor: theme.primarySoft,
-                            borderColor: theme.primary,
-                          },
-                        ]}
-                        onPress={() => handleMetricChipPress(opt)}
-                      >
-                        <Text
-                          style={[
-                            styles.metricChipText,
-                            { color: theme.textSecondary },
-                            isActive && {
-                              color: theme.primary,
-                              fontWeight: "700",
-                            },
-                          ]}
-                        >
-                          {opt.label}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </ScrollView>
-              </View>
+              {/* Ranking Filter Header (Most/Least configured in Default dialog) */}
+              {renderRankByBar()}
 
               {/* Ranked Product List */}
               <FlatList
@@ -1005,11 +695,10 @@ export default function ShopListScreen({ navigation }) {
         </View>
       )}
 
-      {/* Shared Default Ranking Mode Settings Modal */}
+      {/* Shared Default Ranking Settings Modal */}
       <DefaultMetricModal
         visible={settingsVisible}
-        defaultMetricKey={defaultMetricKey}
-        onSelect={handleSelectDefaultMetric}
+        onSelectDefaultMetric={(metricKey) => setRankMetric(metricKey)}
         onClose={() => setSettingsVisible(false)}
         theme={theme}
       />
@@ -1033,7 +722,7 @@ const styles = StyleSheet.create({
   },
   tabText: { fontSize: 15, fontWeight: "600" },
   categoryWrapper: {
-    paddingVertical: 12,
+    paddingVertical: 10,
     borderBottomWidth: 1,
   },
   sectionLabel: {
@@ -1045,40 +734,15 @@ const styles = StyleSheet.create({
   categoryScroll: { paddingHorizontal: 12 },
   categoryChip: {
     paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingVertical: 7,
     borderRadius: 20,
     borderWidth: 1,
     marginHorizontal: 4,
   },
   categoryChipText: { fontSize: 13, fontWeight: "600" },
   rankControlPanel: {
-    paddingVertical: 12,
+    paddingVertical: 10,
     borderBottomWidth: 1,
-  },
-  rankHeaderRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    marginBottom: 10,
-  },
-  rankHeaderTitle: {
-    fontSize: 14,
-    fontWeight: "700",
-  },
-  orderToggleGroup: {
-    flexDirection: "row",
-    borderRadius: 8,
-    padding: 3,
-  },
-  orderToggleBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 5,
-    borderRadius: 6,
-  },
-  orderToggleText: {
-    fontSize: 13,
-    fontWeight: "600",
   },
   metricScroll: {
     paddingHorizontal: 12,
@@ -1095,55 +759,6 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   productList: { padding: 16, paddingBottom: 24 },
-  productCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    padding: 12,
-    borderRadius: 12,
-    marginBottom: 10,
-    borderWidth: 1,
-  },
-  summaryCard: {
-    padding: 12,
-    borderRadius: 12,
-    marginBottom: 10,
-    borderWidth: 1,
-  },
-  summaryTopRow: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  thumbWrapper: {
-    marginRight: 10,
-  },
-  rankBadge: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 10,
-  },
-  rankBadgeText: {
-    fontSize: 13,
-    fontWeight: "800",
-  },
-  badgeRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: 6,
-    marginBottom: 3,
-  },
-  metricPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  metricPillText: {
-    fontSize: 11,
-    fontWeight: "700",
-  },
   selectedBadge: {
     paddingHorizontal: 10,
     paddingVertical: 4,
@@ -1153,49 +768,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "700",
   },
-  productInfo: { flex: 1, paddingRight: 8 },
-  categoryBadge: {
-    fontSize: 11,
-    fontWeight: "700",
-  },
-  productName: { fontSize: 15, fontWeight: "600" },
-  productBrand: { fontSize: 12, marginTop: 1 },
-  productMeta: { fontSize: 12.5, marginTop: 3 },
-  nutritionMeta: {
-    fontSize: 11.5,
-    marginTop: 3,
-  },
-  metricsRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-    borderTopWidth: 1,
-    paddingTop: 10,
-    marginTop: 10,
-    gap: 6,
-  },
-  miniMetric: {
-    alignItems: "center",
-    flexGrow: 1,
-    minWidth: 54,
-    paddingVertical: 4,
-    paddingHorizontal: 6,
-    borderRadius: 6,
-  },
-  miniTopRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 3,
-  },
-  miniLabel: { fontSize: 10, fontWeight: "600" },
-  miniRank: {
-    fontSize: 10,
-    fontWeight: "700",
-    paddingHorizontal: 4,
-    paddingVertical: 1,
-    borderRadius: 4,
-  },
-  miniVal: { fontSize: 12, fontWeight: "600", marginTop: 2 },
   removeBtn: {
     paddingHorizontal: 10,
     paddingVertical: 6,

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect } from "react";
+import React, { useState, useEffect, useLayoutEffect, useMemo } from "react";
 import {
   View,
   Text,
@@ -13,12 +13,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { API_URL } from "../config";
 import {
-  METRIC_OPTIONS,
   METRIC_ORDER,
   METRIC_SHORT_LABELS,
-  getDefaultMetricOption,
-  getSavedDefaultMetricKey,
-  saveDefaultMetricKey,
+  serializeDirectionsParam,
+  useRankingPreferences,
 } from "../constants/metrics";
 import { RANKING_CATEGORY_OPTIONS } from "../constants/categories";
 import { useAppTheme } from "../constants/theme";
@@ -28,15 +26,20 @@ import DefaultMetricModal, { DefaultMetricHeaderButton } from "../components/Def
 export default function RankingScreen({ navigation }) {
   const theme = useAppTheme();
   const insets = useSafeAreaInsets();
+  const { defaultMetricKey, metricDirections, metricOptions } = useRankingPreferences();
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [activeMetric, setActiveMetric] = useState(() => getDefaultMetricOption());
-  const [defaultMetricKey, setDefaultMetricKey] = useState(() => getSavedDefaultMetricKey());
+  const [activeMetricKey, setActiveMetricKey] = useState(() => defaultMetricKey);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [activeCategory, setActiveCategory] = useState("all");
   const [categoryCounts, setCategoryCounts] = useState({});
   const isFocused = useIsFocused();
+
+  const activeMetric = useMemo(
+    () => metricOptions.find((o) => o.metric === activeMetricKey) || metricOptions[0],
+    [metricOptions, activeMetricKey]
+  );
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -51,11 +54,10 @@ export default function RankingScreen({ navigation }) {
 
   useEffect(() => {
     if (isFocused) {
-      setDefaultMetricKey(getSavedDefaultMetricKey());
-      fetchRanking(activeMetric, activeCategory);
+      fetchRanking(activeMetric, activeCategory, metricDirections);
       fetchCategoryCounts();
     }
-  }, [isFocused, activeMetric, activeCategory]);
+  }, [isFocused, activeMetric, activeCategory, metricDirections]);
 
   const fetchCategoryCounts = async () => {
     try {
@@ -76,11 +78,16 @@ export default function RankingScreen({ navigation }) {
     }
   };
 
-  const fetchRanking = async (metricOption = activeMetric, categoryFilter = activeCategory) => {
+  const fetchRanking = async (
+    metricOption = activeMetric,
+    categoryFilter = activeCategory,
+    directions = metricDirections
+  ) => {
     setLoading(true);
     try {
       const catParam = categoryFilter !== "all" ? `&category=${categoryFilter}` : "";
-      const url = `${API_URL}/products/ranking?metric=${metricOption.metric}&direction=${metricOption.direction}${catParam}`;
+      const dirParam = encodeURIComponent(serializeDirectionsParam(directions));
+      const url = `${API_URL}/products/ranking?metric=${metricOption.metric}&direction=${metricOption.direction}&directions=${dirParam}${catParam}`;
       const response = await fetch(url);
       if (response.ok) {
         const data = await response.json();
@@ -97,18 +104,15 @@ export default function RankingScreen({ navigation }) {
   };
 
   const handleMetricSelect = (opt) => {
-    setActiveMetric(opt);
+    setActiveMetricKey(opt.metric);
   };
 
   const handleCategorySelect = (cat) => {
     setActiveCategory(cat.value);
   };
 
-  const handleSelectDefaultMetric = (opt) => {
-    saveDefaultMetricKey(opt.metric);
-    setDefaultMetricKey(opt.metric);
-    setActiveMetric(opt);
-    setSettingsVisible(false);
+  const handleSelectDefaultMetric = (metricKey) => {
+    setActiveMetricKey(metricKey);
   };
 
   const renderItem = ({ item }) => {
@@ -244,12 +248,11 @@ export default function RankingScreen({ navigation }) {
         ]}
       >
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          {METRIC_OPTIONS.map((opt) => {
-            const isActive =
-              opt.metric === activeMetric.metric && opt.direction === activeMetric.direction;
+          {metricOptions.map((opt) => {
+            const isActive = opt.metric === activeMetric.metric;
             return (
               <TouchableOpacity
-                key={`${opt.metric}-${opt.direction}`}
+                key={opt.metric}
                 style={[
                   styles.chip,
                   { backgroundColor: theme.surfaceMuted },
@@ -359,8 +362,7 @@ export default function RankingScreen({ navigation }) {
       {/* Default Ranking Mode Settings Modal */}
       <DefaultMetricModal
         visible={settingsVisible}
-        defaultMetricKey={defaultMetricKey}
-        onSelect={handleSelectDefaultMetric}
+        onSelectDefaultMetric={handleSelectDefaultMetric}
         onClose={() => setSettingsVisible(false)}
         theme={theme}
       />
