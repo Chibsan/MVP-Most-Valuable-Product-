@@ -1,9 +1,17 @@
 import React from "react";
-import { Modal, Pressable, StyleSheet, Text, TouchableOpacity } from "react-native";
-import { METRIC_OPTIONS } from "../constants/metrics";
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { DEFAULT_METRIC_KEY, useRankingPreferences } from "../constants/metrics";
 
 /**
- * Header button that opens the shared Default Ranking Mode modal.
+ * Header button that opens the shared Default Ranking Settings modal.
  */
 export function DefaultMetricHeaderButton({ onPress, theme }) {
   return (
@@ -27,15 +35,36 @@ export function DefaultMetricHeaderButton({ onPress, theme }) {
 }
 
 /**
- * Shared modal for choosing the default ranking metric across screens.
+ * Shared modal for choosing the default ranking metric and per-metric Most/Least preferences.
  */
 export default function DefaultMetricModal({
   visible,
-  defaultMetricKey,
-  onSelect,
+  onSelectDefaultMetric,
   onClose,
   theme,
 }) {
+  const {
+    defaultMetricKey,
+    metricOptions,
+    setDefaultMetricKey,
+    setMetricDirection,
+    resetPreferences,
+  } = useRankingPreferences();
+
+  const handleSelectMetric = (metricKey) => {
+    setDefaultMetricKey(metricKey);
+    if (onSelectDefaultMetric) {
+      onSelectDefaultMetric(metricKey);
+    }
+  };
+
+  const handleReset = () => {
+    resetPreferences();
+    if (onSelectDefaultMetric) {
+      onSelectDefaultMetric(DEFAULT_METRIC_KEY);
+    }
+  };
+
   return (
     <Modal
       visible={visible}
@@ -54,54 +83,117 @@ export default function DefaultMetricModal({
           onPress={() => {}}
         >
           <Text style={[styles.modalTitle, { color: theme.text }]}>
-            Default Ranking Mode
+            Default Ranking Settings
           </Text>
           <Text style={[styles.modalSubtitle, { color: theme.textSecondary }]}>
-            Choose which metric is selected by default when opening Product Ranking and Shop List.
+            Pick your default metric and choose Most or Least for each value across Scan Products and Shop List.
           </Text>
 
-          {METRIC_OPTIONS.map((opt) => {
-            const isSelected = opt.metric === defaultMetricKey;
-            return (
-              <TouchableOpacity
-                key={opt.metric}
-                style={[
-                  styles.modalOption,
-                  {
-                    borderColor: theme.border,
-                    backgroundColor: theme.surfaceElevated,
-                  },
-                  isSelected && {
-                    borderColor: theme.primary,
-                    backgroundColor: theme.surfaceAccent,
-                  },
-                ]}
-                onPress={() => onSelect(opt)}
-              >
-                <Text
+          <ScrollView style={styles.optionsList} bounces={false}>
+            {metricOptions.map((opt) => {
+              const isSelected = opt.metric === defaultMetricKey;
+              return (
+                <View
+                  key={opt.metric}
                   style={[
-                    styles.modalOptionText,
-                    { color: theme.text },
-                    isSelected && { color: theme.primary, fontWeight: "700" },
+                    styles.modalOptionRow,
+                    {
+                      borderColor: theme.border,
+                      backgroundColor: theme.surfaceElevated,
+                    },
+                    isSelected && {
+                      borderColor: theme.primary,
+                      backgroundColor: theme.surfaceAccent,
+                    },
                   ]}
                 >
-                  {opt.label}
-                </Text>
-                <Text style={[styles.modalRadio, { color: theme.primary }]}>
-                  {isSelected ? "●" : "○"}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
+                  <TouchableOpacity
+                    style={styles.metricSelectArea}
+                    onPress={() => handleSelectMetric(opt.metric)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: isSelected }}
+                    accessibilityLabel={`Set ${opt.name} as default ranking metric`}
+                  >
+                    <Text
+                      style={[
+                        styles.modalRadio,
+                        { color: isSelected ? theme.primary : theme.textMuted },
+                      ]}
+                    >
+                      {isSelected ? "●" : "○"}
+                    </Text>
+                    <View style={styles.metricNameWrap}>
+                      <Text
+                        style={[
+                          styles.modalOptionText,
+                          { color: theme.text },
+                          isSelected && { color: theme.primary, fontWeight: "700" },
+                        ]}
+                      >
+                        {opt.name}
+                      </Text>
+                      {isSelected && (
+                        <Text style={[styles.defaultBadge, { color: theme.primary }]}>
+                          Default
+                        </Text>
+                      )}
+                    </View>
+                  </TouchableOpacity>
 
-          <TouchableOpacity
-            style={[styles.modalCloseBtn, { backgroundColor: theme.surfaceMuted }]}
-            onPress={onClose}
-          >
-            <Text style={[styles.modalCloseText, { color: theme.textSecondary }]}>
-              Close
-            </Text>
-          </TouchableOpacity>
+                  <View
+                    style={[
+                      styles.directionGroup,
+                      { backgroundColor: theme.surfaceMuted },
+                    ]}
+                  >
+                    {["most", "least"].map((dir) => {
+                      const active = opt.direction === dir;
+                      return (
+                        <TouchableOpacity
+                          key={dir}
+                          style={[
+                            styles.directionBtn,
+                            active && { backgroundColor: theme.primary },
+                          ]}
+                          onPress={() => setMetricDirection(opt.metric, dir)}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: active }}
+                          accessibilityLabel={`${dir === "most" ? "Most" : "Least"} ${opt.name}`}
+                        >
+                          <Text
+                            style={[
+                              styles.directionBtnText,
+                              { color: theme.textSecondary },
+                              active && styles.directionBtnTextActive,
+                            ]}
+                          >
+                            {dir === "most" ? "Most" : "Least"}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+              );
+            })}
+          </ScrollView>
+
+          <View style={styles.footerRow}>
+            <TouchableOpacity
+              style={[styles.resetBtn, { backgroundColor: theme.surfaceMuted }]}
+              onPress={handleReset}
+            >
+              <Text style={[styles.resetText, { color: theme.textSecondary }]}>
+                Reset
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.doneBtn, { backgroundColor: theme.primary }]}
+              onPress={onClose}
+            >
+              <Text style={styles.doneText}>Done</Text>
+            </TouchableOpacity>
+          </View>
         </Pressable>
       </Pressable>
     </Modal>
@@ -129,7 +221,8 @@ const styles = StyleSheet.create({
   },
   modalCard: {
     width: "100%",
-    maxWidth: 360,
+    maxWidth: 390,
+    maxHeight: "85%",
     borderRadius: 14,
     padding: 18,
     elevation: 6,
@@ -146,33 +239,89 @@ const styles = StyleSheet.create({
   modalSubtitle: {
     fontSize: 13,
     marginBottom: 14,
+    lineHeight: 18,
   },
-  modalOption: {
+  optionsList: {
+    flexGrow: 0,
+  },
+  modalOptionRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingVertical: 12,
-    paddingHorizontal: 14,
+    paddingVertical: 8,
+    paddingLeft: 12,
+    paddingRight: 8,
     borderRadius: 10,
     borderWidth: 1,
     marginBottom: 8,
+    gap: 8,
   },
-  modalOptionText: {
-    fontSize: 15,
-    fontWeight: "500",
+  metricSelectArea: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 4,
+    gap: 10,
   },
   modalRadio: {
     fontSize: 16,
     fontWeight: "700",
   },
-  modalCloseBtn: {
-    marginTop: 6,
+  metricNameWrap: {
+    flex: 1,
+  },
+  modalOptionText: {
+    fontSize: 15,
+    fontWeight: "500",
+  },
+  defaultBadge: {
+    fontSize: 10,
+    fontWeight: "700",
+    textTransform: "uppercase",
+    marginTop: 1,
+  },
+  directionGroup: {
+    flexDirection: "row",
+    borderRadius: 8,
+    padding: 3,
+  },
+  directionBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 6,
+  },
+  directionBtnText: {
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  directionBtnTextActive: {
+    color: "#ffffff",
+    fontWeight: "700",
+  },
+  footerRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 8,
+  },
+  resetBtn: {
+    flex: 1,
     paddingVertical: 11,
     borderRadius: 10,
     alignItems: "center",
   },
-  modalCloseText: {
+  resetText: {
     fontSize: 14,
     fontWeight: "600",
+  },
+  doneBtn: {
+    flex: 2,
+    paddingVertical: 11,
+    borderRadius: 10,
+    alignItems: "center",
+  },
+  doneText: {
+    color: "#ffffff",
+    fontSize: 14,
+    fontWeight: "700",
   },
 });
