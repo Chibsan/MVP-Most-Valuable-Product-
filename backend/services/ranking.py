@@ -125,22 +125,47 @@ def _compute_dense_ranks(
     }
 
 
+def resolve_metric_directions(
+    metric_directions: dict[str, str] | None = None,
+) -> dict[str, str]:
+    """Merge valid per-metric direction overrides onto DEFAULT_DIRECTIONS."""
+    resolved = dict(DEFAULT_DIRECTIONS)
+    if not metric_directions:
+        return resolved
+
+    for raw_metric, raw_dir in metric_directions.items():
+        if not isinstance(raw_metric, str) or not isinstance(raw_dir, str):
+            continue
+        metric = raw_metric.strip().lower()
+        direction = raw_dir.strip().lower()
+        if metric in SUPPORTED_METRICS and direction in ("most", "least"):
+            resolved[metric] = direction
+    return resolved
+
+
 def calculate_rankings(
     products: list[Any],
     primary_metric: str = "protein",
-    primary_direction: str = "most",
+    primary_direction: str | None = None,
+    metric_directions: dict[str, str] | None = None,
 ) -> list[RankedProductItem]:
     if primary_metric not in SUPPORTED_METRICS:
         primary_metric = "protein"
+
+    effective_directions = resolve_metric_directions(metric_directions)
     if primary_direction not in ("most", "least"):
-        primary_direction = DEFAULT_DIRECTIONS.get(primary_metric, "most")
+        primary_direction = effective_directions.get(primary_metric, "most")
 
     items = [(prod, _get_metric_dict(prod)) for prod in products]
 
     # Calculate independent dense ranks for each metric
     dense_ranks_by_metric: dict[str, dict[int, int | None]] = {}
     for metric in SUPPORTED_METRICS:
-        dir_to_use = primary_direction if metric == primary_metric else DEFAULT_DIRECTIONS[metric]
+        dir_to_use = (
+            primary_direction
+            if metric == primary_metric
+            else effective_directions[metric]
+        )
         dense_ranks_by_metric[metric] = _compute_dense_ranks(items, metric, dir_to_use)
 
     # Apply computed ranks to item metric dictionaries
@@ -175,9 +200,9 @@ def calculate_rankings(
         )
     )
 
-    # Sort fallback/unranked items by default secondary criteria, then name
+    # Sort fallback/unranked items by secondary criteria using configured directions, then name
     secondary_criteria = [
-        (m, d) for m, d in DEFAULT_CRITERIA if m != primary_metric
+        (m, effective_directions[m]) for m in SUPPORTED_METRICS if m != primary_metric
     ]
 
     def _fallback_sort_key(pair: tuple[Any, dict[str, dict[str, Any]]]):
@@ -226,11 +251,15 @@ def calculate_rankings(
 def get_product_nutrient_metrics(
     products: list[Any],
     target_product_id: int,
+    metric_directions: dict[str, str] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Return all-nutrient values and dense category ranks for a single product."""
     if not products:
         return {}
-    for item in calculate_rankings(products=products):
+    for item in calculate_rankings(
+        products=products,
+        metric_directions=metric_directions,
+    ):
         if item.id == target_product_id:
             return item.metrics
     return {}

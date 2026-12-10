@@ -155,3 +155,55 @@ def test_price_ranking_least_and_missing():
     assert ranked[1].rank == 2
     assert ranked[2].name == "Unpriced Cheese"
     assert ranked[2].rank is None
+
+
+def test_custom_metric_directions_affect_secondary_and_single_product_ranks():
+    p1 = MockProduct(
+        id=1,
+        barcode="111",
+        name="Bulking Cheese",
+        price_per_100g=1.40,
+        nutrition_facts=[
+            MockFact("protein", 25.0),
+            MockFact("calories", 380.0, unit="kcal"),
+            MockFact("carbohydrates", 3.0),
+        ],
+    )
+    p2 = MockProduct(
+        id=2,
+        barcode="222",
+        name="Light Cheese",
+        price_per_100g=0.80,
+        nutrition_facts=[
+            MockFact("protein", 18.0),
+            MockFact("calories", 220.0, unit="kcal"),
+            MockFact("carbohydrates", 1.0),
+        ],
+    )
+
+    custom_dirs = {
+        "protein": "least",
+        "calories": "most",
+        "price": "most",
+    }
+
+    ranked = calculate_rankings(
+        [p1, p2],
+        primary_metric="calories",
+        metric_directions=custom_dirs,
+    )
+    assert ranked[0].name == "Bulking Cheese"
+    assert ranked[0].primary_direction == "most"
+    assert ranked[0].rank == 1
+    assert ranked[0].metrics["protein"]["rank"] == 2
+    assert ranked[0].metrics["price"]["rank"] == 1
+    assert ranked[0].metrics["carbohydrates"]["rank"] == 2
+
+    metrics_p1 = get_product_nutrient_metrics(
+        [p1, p2],
+        target_product_id=1,
+        metric_directions=custom_dirs,
+    )
+    assert metrics_p1["protein"]["rank"] == 2
+    assert metrics_p1["calories"]["rank"] == 1
+    assert metrics_p1["price"]["rank"] == 1
